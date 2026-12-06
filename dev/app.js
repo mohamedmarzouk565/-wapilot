@@ -629,14 +629,14 @@ $('extractFile').onchange=async()=>{
 $('waAdd').onclick=async()=>{
  const fresh=waFound.filter(r=>!contacts.has(r.phone));
  const time=Date.now();
- const named=waFound.filter(r=>contacts.has(r.phone)&&r.name&&!contacts.get(r.phone).name).map(r=>({...contacts.get(r.phone),name:r.name,updated:time}));
- const rows=fresh.map((r,i)=>({phone:r.phone,name:r.name,country:r.country,consent:'unknown',added:time+i,updated:time,seen:1,source:'whatsapp'}));
+ const named=waFound.filter(r=>contacts.has(r.phone)).map(r=>{const c=contacts.get(r.phone);return {...c,name:c.name||r.name||'',chatted:true,updated:time}});
+ const rows=fresh.map((r,i)=>({phone:r.phone,name:r.name,country:r.country,consent:'unknown',added:time+i,updated:time,seen:1,source:'whatsapp',chatted:true}));
  const all=[...rows,...named];
  for(let i=0;i<all.length;i+=700)await putBatch(all.slice(i,i+700));
  for(const r of all)contacts.set(r.phone,r);
  current=new Set(waFound.map(r=>r.phone));currentName=waSourceLabel;$('currentFileLabel').textContent='آخر استيراد: '+waSourceLabel+' — '+fmt(current.size)+' رقم';
  recalc();
- show('waResult',`✅ اتضاف ${fmt(rows.length)} رقم جديد${named.length?` واتحدّث اسم ${fmt(named.length)} رقم`:''}. إجمالي الأرقام عندك دلوقتي: ${fmt(contacts.size)}.\nتقدر تشوفهم من «آخر ملف اترفع» فوق الجدول.`);
+ show('waResult',`✅ اتضاف ${fmt(rows.length)} رقم جديد${named.length?`، و${fmt(named.length)} رقم موجود اتعلّم إنه «كلّمك قبل كده» (هيتبعتله الأول)`:''}. إجمالي الأرقام عندك دلوقتي: ${fmt(contacts.size)}.\nتقدر تشوفهم من «آخر ملف اترفع» فوق الجدول.`);
 };
 $('waExcel').onclick=()=>{
  if(!waFound.length)return;
@@ -651,6 +651,19 @@ $('waSelectNew').onclick=()=>{
  selected.clear();for(const r of (fresh.length?fresh:waFound))if(contacts.has(r.phone)&&contacts.get(r.phone).consent!=='optout')selected.add(r.phone);
  render();show('waResult',$('waResult').textContent+`\n☑ اتحدد ${fmt(selected.size)} رقم — روح «إنشاء حملة».`);
 };
+/* people who chatted with us first: used to send to warm contacts before cold ones */
+window.cmApplyWaNumbers=async function(list){
+ const time=Date.now(),changed=[];let added=0,marked=0;
+ for(const x of list||[]){const z=normalize('+'+String(x.phone).replace(/^\+/,''),'INTL');if(z.error)continue;
+  const c=contacts.get(z.phone);
+  if(c){if(!c.chatted){changed.push({...c,chatted:true,name:c.name||String(x.name||'').slice(0,80),updated:time});marked++}}
+  else{changed.push({phone:z.phone,name:String(x.name||'').slice(0,80),country:z.country,consent:'unknown',added:time+added,updated:time,seen:1,source:'whatsapp',chatted:true});added++}}
+ for(let i=0;i<changed.length;i+=700)await putBatch(changed.slice(i,i+700));
+ for(const r of changed)contacts.set(r.phone,r);
+ if(changed.length)recalc();
+ return {added,marked};
+};
+window.cmWarmFirst=list=>list.map((r,i)=>[r,i]).sort((a,b)=>((b[0].chatted?1:0)-(a[0].chatted?1:0))||a[1]-b[1]).map(x=>x[0]);
 function restoreSelection(){try{const arr=JSON.parse(localStorage.getItem('cm_selected_v3')||'[]');if(Array.isArray(arr))for(const p of arr)if(contacts.has(p)&&contacts.get(p).consent!=='optout')selected.add(p)}catch{}}
 async function syncFromServer(){
  if(bridgeBase===null){setSavePill('● محفوظ في المتصفح فقط');return false}

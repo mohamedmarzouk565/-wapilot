@@ -202,6 +202,12 @@ details>summary{cursor:pointer;font-weight:700;list-style:revert}
 @media(max-width:1100px){.layout{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(3,1fr)}.pacing-grid{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:720px){.shell{padding:12px}.top,.hero{align-items:flex-start;flex-direction:column}.metrics{grid-template-columns:repeat(2,1fr)}.two,.pacing-grid{grid-template-columns:1fr 1fr}.card{padding:14px}.metric strong{font-size:21px}.cm-live .numbers{grid-template-columns:repeat(2,1fr)}.tab{min-width:0;padding:10px}}
 
+/* ---- safety guard ---- */
+.guard-banner{padding:12px 14px;border-radius:12px;background:var(--green-soft);color:var(--green);font-weight:600;line-height:1.9;margin:0 0 14px;white-space:pre-line}
+.guard-banner.bad{background:var(--red-soft);color:var(--red);border:2px solid var(--red)}
+.guard-banner.warn{background:var(--amber-soft);color:var(--amber-ink)}
+.guard-alert{margin-top:14px;padding:14px 16px;border-radius:14px;font-weight:700;font-size:15px;line-height:1.9;border:2px solid var(--red);background:var(--red-soft);color:var(--red);white-space:pre-line}
+.pacing-grid:has(#pHour){grid-template-columns:repeat(6,minmax(0,1fr))}
 /* ---- saved library ---- */
 .lib-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0 16px}
 .lib-toolbar input[type=search]{flex:1 1 220px;height:40px;padding:8px 12px;border:1px solid var(--line2);border-radius:11px;background:var(--surface);color:var(--text);outline:0}

@@ -4,7 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 LOG = Path(__file__).with_name('log.jsonl')
-STATE = {'connected': True}
+STATE = {'connected': True, 'restricted': False}
 TOKEN = 'test-token-123456'
 
 
@@ -33,6 +33,9 @@ class H(BaseHTTPRequestHandler):
                                             {'id': '201000000000@c.us', 'name': 'أنا'}, {'id': 'status@broadcast'}], 'meta': {'last_page': 2}})
         if self.path.startswith('/mock/set'):
             STATE['connected'] = 'on' in self.path
+            return self.send(200, STATE)
+        if self.path.startswith('/mock/restrict'):
+            STATE['restricted'] = 'on' in self.path
             return self.send(200, STATE)
         if self.headers.get('token') != TOKEN: return self.send(401, {'message': 'bad token'})
         if self.path == '/api/v2/instances':
@@ -68,6 +71,8 @@ class H(BaseHTTPRequestHandler):
         self.rec(body)
         if self.headers.get('token') != TOKEN: return self.send(401, {'message': 'bad token'})
         legacy = self.server.server_port == 9002
+        if STATE.get('restricted') and self.path.startswith('/api/v2/inst1/send'):
+            return self.send(463, {'message': 'Reachout Timelock: your account is restricted'})
         if self.path == '/api/v2/inst1/send-message':
             if legacy:  # legacy host only accepts token in body
                 if body.get('token') != TOKEN: return self.send(401, {'message': 'token missing'})

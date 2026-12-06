@@ -6,7 +6,7 @@ lines = (W / 'head.html').read_text('utf-8').split('\n')
 _c = next(i for i, l in enumerate(lines) if l.startswith('<section id="tab-compose"'))
 _f = next(i for i, l in enumerate(lines) if l.startswith('</div></div><div class="foot">'))
 top = '\n'.join(lines[:_c])          # up to end of contacts tab
-bottom = '\n'.join(lines[_f:_f + 7])  # footer, mini bar, modal
+bottom = '\n'.join(lines[_f:]).rstrip()  # footer, mini bar, modal (to the end)
 
 
 def rep(text, old, new, count=1):

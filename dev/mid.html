@@ -1,5 +1,6 @@
 <section id="tab-compose" class="hidden"><div class="card">
 <div class="sectionline"><h3>✉ تجهيز حملة جديدة</h3><span class="badge" id="composeSelected">0 مستلم محدد</span></div>
+<div id="guardBanner" class="guard-banner"></div>
 <div class="field"><label>قناة الإرسال</label><select id="channel"><option value="wapilot">WaPilot — إرسال تلقائي</option><option value="whatsapp">WhatsApp عادي — يدوي رسالة رسالة</option></select></div>
 <div id="providerInfo" class="provider" style="margin-bottom:14px"></div>
 
@@ -48,6 +49,7 @@
  <div class="field"><label for="pBreakEvery">استراحة بعد كل (رسالة)</label><input id="pBreakEvery" type="number" min="0" max="1000"></div>
  <div class="field"><label for="pBreakMinutes">مدة الاستراحة (دقيقة)</label><input id="pBreakMinutes" type="number" min="1" max="600"></div>
  <div class="field"><label for="pDaily">أقصى عدد في اليوم</label><input id="pDaily" type="number" min="1" max="5000"></div>
+ <div class="field"><label for="pHour">أقصى عدد في الساعة</label><input id="pHour" type="number" min="1" max="500"></div>
 </div>
 <div class="notice" id="pacingEstimate">—</div>
 
@@ -79,6 +81,7 @@
     <div class="number"><b id="liveRemaining">0</b><span>باقي</span></div>
     <div class="number"><b id="liveTotal">0</b><span>الإجمالي</span></div>
   </div>
+  <div id="liveGuard" class="guard-alert hidden"></div>
   <div class="cm-meter" role="progressbar" aria-label="تقدم الحملة" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="liveProgress"><div class="cm-fill" id="liveFill"></div></div>
   <div class="cm-job-details"><strong id="livePercent">0%</strong><span id="liveCountdown">—</span></div>
   <div id="livePause" class="pause-box hidden"></div>
@@ -133,6 +136,23 @@
  <p class="hint">لو الحالة «متصل» مش محتاج QR. لو «غير متصل» اضغط QR وامسحه من الموبايل: واتساب ← الأجهزة المرتبطة ← ربط جهاز.</p>
  <div class="bridge-tools"><button class="btn secondary" id="checkWaStatus" type="button">↻ فحص الاتصال</button><button class="btn secondary" id="showQR" type="button">▦ عرض QR</button><button class="btn secondary" id="openInstancePage" type="button">↗ صفحة الرقم في WaPilot (QR / كود)</button></div>
  <img class="bridge-qr" id="qrImage" alt="QR من WaPilot"><div class="hint" id="qrHelp"></div>
+</div>
+
+
+<div class="card bridge-box" id="guardCard">
+ <h3>🛡 وضع الأمان — التسخين والحماية من القيد</h3>
+ <p class="hint">البرنامج بيبدأ بحد يومي صغير، ويزوّده بالتدريج بس بعد كام يوم من غير قيد. لو واتساب قيّد الرقم: بيقف <b>كل الإرسال 24 ساعة</b> (الإرسال وقت القيد بيطوّله)، وبعدها يرجع لوحده بحد أقل، ولو واتساب اتفصل يطلب منك QR.</p>
+ <div id="guardStatus" class="guard-banner"></div>
+ <label class="hint switchline"><input type="checkbox" id="gEnabled" checked> شغّل وضع الأمان (الحد اليومي بيتحسب لوحده)</label>
+ <div class="pacing-grid">
+  <div class="field"><label for="gStart">الحد في البداية</label><input id="gStart" type="number" min="1" max="1000"></div>
+  <div class="field"><label for="gStep">يزيد كام كل مرة</label><input id="gStep" type="number" min="0" max="200"></div>
+  <div class="field"><label for="gDays">بعد كام يوم من غير قيد</label><input id="gDays" type="number" min="1" max="30"></div>
+  <div class="field"><label for="gMax">أقصى حد</label><input id="gMax" type="number" min="1" max="5000"></div>
+  <div class="field"><label for="gMin">أقل حد بعد القيود</label><input id="gMin" type="number" min="1" max="1000"></div>
+ </div>
+ <div class="btnbar"><button class="btn secondary sm" id="gSave" type="button">💾 حفظ</button><button class="btn secondary sm" id="gReset" type="button">↺ رجّع الحد للبداية</button><button class="btn danger sm hidden" id="gClear" type="button">الرقم سليم — ألغِ الإيقاف</button></div>
+ <details style="margin-top:10px"><summary class="hint">سجل التسخين والقيود</summary><div id="guardEvents" class="hint"></div></details>
 </div>
 
 <div class="card bridge-box">

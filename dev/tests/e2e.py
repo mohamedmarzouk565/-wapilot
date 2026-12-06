@@ -87,7 +87,7 @@ with sync_playwright() as p:
     step('compose recipients: ' + page.inner_text('#composeRecipients'))
     page.select_option('#templateSelect', index=7)  # thank-you template has no [ ] except one
     page.fill('#messageText', 'أهلًا {name}، عرض عمرة 15 يوم بسعر 45 ألف.')
-    for sel, v in (('#pMin', '1'), ('#pMax', '1'), ('#pBreakEvery', '0'), ('#pDaily', '100')):
+    for sel, v in (('#pMin', '1'), ('#pMax', '1'), ('#pBreakEvery', '0')):
         page.fill(sel, v)
     page.wait_for_timeout(1000)
     page.click('#sendAutomatic')
@@ -113,10 +113,11 @@ with sync_playwright() as p:
     page.click('#sendAutomatic')
     page.wait_for_function("document.getElementById('liveTotal').textContent==='2' && +document.getElementById('liveAccepted').textContent>=1", timeout=60000)
     mock('/mock/set-off')
-    page.wait_for_function("document.getElementById('liveState').textContent.includes('متوقفة')", timeout=90000)
-    step('paused: ' + page.inner_text('#livePause'))
+    page.wait_for_function("document.getElementById('liveState').textContent.includes('مقيد')", timeout=90000)
+    step('stopped as restricted: ' + page.inner_text('#liveGuard').split(chr(10))[0])
     mock('/mock/set-on')
-    page.click('#liveBtnResume')
+    page.click('[data-tab=settings]'); page.click('#gClear'); page.locator('#modalActions button', has_text='الرقم سليم').click()
+    page.click('[data-tab=compose]')
     page.wait_for_function("document.getElementById('liveState').textContent.includes('خلصت')", timeout=120000)
     step(f"campaign2 resumed+finished: sent={page.inner_text('#liveAccepted')} failed={page.inner_text('#liveFailed')}")
 

@@ -67,7 +67,7 @@ lock = threading.RLock()
 jobs = {}
 active_job = None
 
-DEFAULT_PACING = {'min_delay': 45, 'max_delay': 90, 'break_every': 20, 'break_minutes': 10,
+DEFAULT_PACING = {'min_delay': 45, 'max_delay': 90, 'break_every': 20, 'break_minutes': 10, 'hour_limit': 25,
                   'daily_limit': 150, 'status_every': 10, 'start_hour': 0, 'end_hour': 24}
 MINUTE = max(1, int(os.environ.get('CM_MINUTE_SECONDS', '60')))  # tests can shrink a minute
 DEFAULT_CONFIG = {'token': '', 'instance': '', 'text_format': '', 'media_format': '', 'media_text_separate': False, 'smart_media': {},
@@ -123,7 +123,8 @@ def clean_pacing(p):
     out = {'min_delay': num('min_delay', MIN_DELAY, 3600), 'max_delay': num('max_delay', MIN_DELAY, 3600),
            'break_every': num('break_every', 0, 1000), 'break_minutes': num('break_minutes', 1, 600),
            'daily_limit': num('daily_limit', 1, 5000), 'status_every': num('status_every', 1, 100),
-           'start_hour': num('start_hour', 0, 23), 'end_hour': num('end_hour', 1, 24)}
+           'start_hour': num('start_hour', 0, 23), 'end_hour': num('end_hour', 1, 24),
+           'hour_limit': num('hour_limit', 1, 500)}
     if out['end_hour'] <= out['start_hour']:
         out['end_hour'] = min(24, out['start_hour'] + 1)
     if out['max_delay'] < out['min_delay']:
@@ -178,6 +179,10 @@ _opener = urllib.request.build_opener(_NoRedirect)
 
 def _mask(t):
     return re.sub(r'\d{9,15}', '•••', str(t))
+
+
+RESTRICT_WORDS = ('restricted', 'restriction', 'timelock', 'time-lock', 'reachout', 'reach out', '463', 'banned',
+                  'temporarily blocked', 'account is blocked', 'spam', 'محظور', 'مقيد', 'تقييد')
 
 
 def parse_validation(raw):
@@ -300,6 +305,8 @@ def _exchange(req, timeout):
             raise ProviderError('rate', 'WaPilot طلب تهدئة الإرسال (HTTP 429)', c) from None
         if c in (404, 405):
             raise ProviderError('endpoint', f'مسار الإرسال ده مش موجود عند WaPilot (HTTP {c}){suffix}', c) from None
+        if c == 463 or any(w in (reason or '').lower() for w in RESTRICT_WORDS):
+            raise ProviderError('restricted', f'⛔ واتساب قيّد الرقم (HTTP {c}){suffix}', c) from None
         if c in (400, 409, 413, 415, 422):
             raise ProviderError('recipient', f'WaPilot رفض الرسالة (HTTP {c}){suffix}', c, fields, detail) from None
         if c >= 500:
@@ -319,6 +326,8 @@ def _exchange(req, timeout):
                 (result.get('error') and result.get('success') is not True):
             reason = short_reason(raw) or 'بدون تفاصيل'
             low = reason.lower()
+            if any(w in low for w in RESTRICT_WORDS):
+                raise ProviderError('restricted', f'⛔ واتساب قيّد الرقم — {reason}')
             if any(w in low for w in ('not connected', 'disconnected', 'logged out', 'not logged', 'session', 'qr')):
                 raise ProviderError('disconnected', f'واتساب مش متصل في WaPilot — {reason}')
             if any(w in low for w in ('token', 'unauthor', 'subscription', 'expired', 'plan')):
@@ -740,7 +749,7 @@ def smart_try(host, path, phone, message, att, log):
             smart_post(spec, phone, message, att)
             return spec
         except ProviderError as exc:
-            if exc.kind in ('auth', 'network', 'rate', 'disconnected'):
+            if exc.kind in ('auth', 'network', 'rate', 'disconnected', 'restricted'):
                 raise
             if exc.kind == 'endpoint' and first:
                 log.append(f'{path}: مش موجود (404)')
@@ -1009,7 +1018,7 @@ def pull_whatsapp_numbers():
                     break
                 page = nxt
         except ProviderError as exc:
-            if exc.kind in ('auth', 'network', 'rate', 'disconnected'):
+            if exc.kind in ('auth', 'network', 'rate', 'disconnected', 'restricted'):
                 raise
             tried.append(f'{path}: {exc}')
             continue
@@ -1135,7 +1144,7 @@ def load_job_media(jid):
 # ---------------------------------------------------------------- campaign jobs
 PUBLIC_JOB_KEYS = ('id', 'name', 'status', 'total', 'processed', 'accepted', 'failed', 'last_error',
                    'pause_reason', 'created', 'has_media', 'pacing', 'auto', 'skipped')
-LIVE_STATES = ('running', 'sending', 'waiting', 'resting', 'cooldown', 'daily_wait', 'night_wait')
+LIVE_STATES = ('running', 'sending', 'waiting', 'resting', 'cooldown', 'daily_wait', 'night_wait', 'restricted_wait', 'hour_wait')
 
 
 def job_file(jid):
@@ -1180,6 +1189,8 @@ def wait_until(job, seconds, status):
             if job['cancel']:
                 return False
             remaining = job['next_send_at'] - time.time()
+            if status == 'restricted_wait' and (config.get('guard') or {}).get('restricted_until', 0) <= time.time():
+                return True             # the operator said the number is fine — go on now
         if remaining <= 0:
             return True
         time.sleep(min(0.25, remaining))
@@ -1212,6 +1223,111 @@ def keep_awake(on):
         ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if on else 0))
     except Exception:
         pass
+
+
+
+# ---------------------------------------------------------------- safety guard (warm-up ladder + restriction stop)
+# Research-based defaults: start low, raise slowly only after clean days, drop back on any restriction,
+# stop completely for 24h when WhatsApp restricts (sending while restricted extends it).
+RESTRICT_HOURS = float(os.environ.get('CM_RESTRICT_HOURS', '24'))
+GUARD_DEFAULT = {'enabled': True, 'start': 25, 'step': 5, 'days_per_step': 3, 'max': 80, 'min': 10,
+                 'level': 25, 'clean_days': 0, 'day': '', 'last_active': '', 'restricted_until': 0,
+                 'restricted_at': 0, 'restricted_reason': '', 'restricted_day': '', 'events': []}
+send_times = []          # timestamps of accepted sends (hourly cap)
+
+
+def guard():
+    with lock:
+        g = dict(GUARD_DEFAULT)
+        g.update(config.get('guard') or {})
+        config['guard'] = g
+        return g
+
+
+def guard_event(g, kind, note):
+    g['events'] = ([{'t': int(time.time() * 1000), 'type': kind, 'level': g['level'], 'note': note}] + list(g.get('events') or []))[:40]
+
+
+def guard_roll(now_day=None):
+    """Once per new day: count yesterday as clean (if it sent and wasn't restricted) and step up after N clean days."""
+    with lock:
+        g = guard()
+        day = now_day or today()
+        if g['day'] == day:
+            return g
+        prev = g['day']
+        if prev:
+            stats = read_json(STATS_FILE, {})
+            sent_prev = int(stats.get(prev, 0))
+            if g.get('restricted_day') == prev:
+                g['clean_days'] = 0
+            elif sent_prev >= max(5, g['level'] // 2):
+                g['clean_days'] += 1
+                g['last_active'] = prev
+                if g['clean_days'] >= g['days_per_step'] and g['level'] < g['max']:
+                    g['level'] = min(g['max'], g['level'] + g['step'])
+                    g['clean_days'] = 0
+                    guard_event(g, 'up', f'{g["days_per_step"]} أيام من غير قيد ← الحد زاد لـ {g["level"]}')
+            # Long silence: the number cools down again (re-enter warm-up gently)
+            if g.get('last_active'):
+                try:
+                    idle = (dt.date.fromisoformat(day) - dt.date.fromisoformat(g['last_active'])).days
+                except ValueError:
+                    idle = 0
+                if idle > 3 and g['level'] > g['start']:
+                    g['level'] = max(g['start'], g['level'] - g['step'])
+                    g['clean_days'] = 0
+                    guard_event(g, 'down', f'مفيش إرسال {idle} أيام ← الحد نزل لـ {g["level"]}')
+        g['day'] = day
+        config['guard'] = g
+        save_config()
+        return g
+
+
+def guard_restrict(reason):
+    """WhatsApp restricted the number: stop everything for RESTRICT_HOURS and lower the ladder."""
+    with lock:
+        g = guard()
+        now = time.time()
+        if g['restricted_until'] > now:
+            return g
+        old = g['level']
+        g['level'] = g['start'] if g['level'] > g['start'] else max(g['min'], g['level'] - g['step'])
+        g['clean_days'] = 0
+        g['restricted_at'] = int(now)
+        g['restricted_until'] = int(now + RESTRICT_HOURS * 3600)
+        g['restricted_day'] = today()
+        g['restricted_reason'] = str(reason)[:200]
+        guard_event(g, 'restricted', f'اتقيد بعد {sent_today()} رسالة النهارده (الحد كان {old}) ← الحد الجديد {g["level"]}')
+        config['guard'] = g
+        save_config()
+        return g
+
+
+def guard_clear():
+    with lock:
+        g = guard()
+        g['restricted_until'] = 0
+        guard_event(g, 'cleared', 'اتلغى الإيقاف يدويًا (الرقم سليم)')
+        config['guard'] = g
+        save_config()
+        return g
+
+
+def guard_limit(pacing):
+    g = guard()
+    return g['level'] if g['enabled'] else pacing['daily_limit']
+
+
+def guard_public():
+    g = guard_roll()
+    now = time.time()
+    return {'enabled': g['enabled'], 'level': g['level'], 'start': g['start'], 'step': g['step'],
+            'days_per_step': g['days_per_step'], 'max': g['max'], 'min': g['min'], 'clean_days': g['clean_days'],
+            'restricted': g['restricted_until'] > now, 'restricted_until': g['restricted_until'] * 1000,
+            'restricted_at': g['restricted_at'] * 1000, 'restricted_reason': g['restricted_reason'],
+            'events': g.get('events', [])[:15], 'sent_today': sent_today(),
+            'sent_last_hour': len([t for t in send_times if now - t < 3600])}
 
 
 def render_message(template, name):
@@ -1251,9 +1367,38 @@ def work(jid):
                 if gap:
                     wait_until(job, gap, 'night_wait')
                     continue
-            # Daily cap: wait until tomorrow morning (keeps running if the program stays open).
-            if sent_today() >= pacing['daily_limit']:
+            # ⛔ Restricted: wait it out completely, then make sure WhatsApp is linked again.
+            g = guard_roll()
+            if g['restricted_until'] > time.time():
+                with lock:
+                    job['pause_reason'] = '⛔ الرقم اتقيد — الإرسال واقف لحد ما القيد يخلص، وبعدها هيكمّل لوحده بحد أقل.'
+                wait_until(job, g['restricted_until'] - time.time() + 5, 'restricted_wait')
+                with lock:
+                    job['pause_reason'] = ''
+                if job['cancel']:
+                    continue
+                try:
+                    connected, label = instance_status()
+                except ProviderError:
+                    connected, label = None, ''
+                if connected is False:
+                    with lock:
+                        pause(job, f'القيد خلص بس واتساب مش متصل في WaPilot ({label}). اعمل QR من «إعدادات الربط» ثم اضغط «استكمال» — هيكمّل بالتسخين.')
+                        persist(job)
+                    return
+                continue
+            # Daily cap from the warm-up ladder (or the manual limit when safe mode is off).
+            if sent_today() >= guard_limit(pacing):
                 wait_until(job, seconds_until_tomorrow_morning(pacing.get('start_hour', 0)), 'daily_wait')
+                continue
+            # Hourly cap.
+            now = time.time()
+            with lock:
+                send_times[:] = [t for t in send_times if now - t < 3600]
+                hour_full = len(send_times) >= pacing.get('hour_limit', 25)
+                oldest = send_times[0] if send_times else now
+            if hour_full:
+                wait_until(job, oldest + 3600 - now + 1, 'hour_wait')
                 continue
             # Check WhatsApp connection every N messages so we never keep hitting a dead session.
             if since_status >= pacing['status_every']:
@@ -1277,6 +1422,7 @@ def work(jid):
                 ok, err, kind = False, str(exc), exc.kind
             except Exception as exc:  # pragma: no cover
                 ok, err, kind = False, f'خطأ داخلي: {exc}', 'response'
+            restricted_now = False
             with lock:
                 stamp = int(time.time() * 1000)
                 if ok:
@@ -1292,6 +1438,7 @@ def work(jid):
                     since_status += 1
                     cooldowns = 0
                     count_sent()
+                    send_times.append(time.time())
                 elif kind == 'recipient':
                     job['results'].append({'i': i, 'phone': rec['phone'], 'ok': False, 'at': stamp, 'error': err})
                     job['failed'] += 1
@@ -1303,6 +1450,10 @@ def work(jid):
                         pause(job, '3 رسائل ورا بعض اترفضت. ممكن الأرقام مش عليها واتساب أو الحساب فيه مشكلة. راجع آخر خطأ ثم اضغط «استكمال».', err)
                         persist(job)
                         return
+                elif kind in ('restricted', 'disconnected'):
+                    # WhatsApp restricted the number (users see it drop the QR link too): stop for the day.
+                    job['last_error'] = err
+                    restricted_now = True
                 elif kind == 'rate' and cooldowns < 2:
                     cooldowns += 1
                     job['last_error'] = err
@@ -1320,6 +1471,9 @@ def work(jid):
                 persist(job)
                 done = job['processed'] >= job['total']
                 sent_count = job['accepted']
+            if restricted_now:
+                guard_restrict(err)
+                continue
             if done:
                 continue
             if not ok and kind == 'rate':
@@ -1332,6 +1486,13 @@ def work(jid):
                     continue
             else:
                 gap = random.uniform(pacing['min_delay'], pacing['max_delay'])
+                with lock:
+                    recent = job['results'][-20:]
+                    fails = sum(1 for r in recent if not r.get('ok'))
+                    slow = len(recent) >= 8 and fails / len(recent) >= 0.2
+                    job['slow'] = slow
+                if slow:
+                    gap *= 1.5          # gentle: half again as slow while failures are high
                 if not wait_until(job, gap, 'waiting'):
                     continue
     finally:
@@ -1363,6 +1524,8 @@ def public_job(job, since=0):
     out['results'] = job['results'][since:since + 500]
     out['results_total'] = len(job['results'])
     out['sent_today'] = sent_today()
+    out['guard'] = guard_public()
+    out['slow'] = bool(job.get('slow'))
     if job.get('auto'):
         size = max(1, int(job['pacing'].get('break_every') or 20))
         out['batch_size'] = size
@@ -1586,7 +1749,7 @@ class Handler(BaseHTTPRequestHandler):
                     'text_format': c.get('text_format') or '', 'text_label': TEXT_LABELS.get(c.get('text_format') or '', 'custom' if c.get('text_format') == 'custom' else ''),
                     'media_format': c.get('media_format') or ('smart' if c.get('smart_media') else ''), 'media_text_separate': bool(c.get('media_text_separate')),
                     'media_kinds': {k: smart_label(v) for k, v in (c.get('smart_media') or {}).items()}, 'media_label': media_label(c.get('media_format')) if c.get('media_format') not in ('', 'custom') else c.get('media_format') or '',
-                    'pacing': c['pacing'], 'sent_today': sent_today(), 'active_job': active_job,
+                    'pacing': c['pacing'], 'sent_today': sent_today(), 'active_job': active_job, 'guard': guard_public(),
                     'custom_text_path': c.get('custom_text_path', ''), 'custom_text_template': c.get('custom_text_template', ''),
                     'custom_media_path': c.get('custom_media_path', ''), 'custom_media_template': c.get('custom_media_template', '')}
 
@@ -1676,6 +1839,32 @@ class Handler(BaseHTTPRequestHandler):
                     config['token'] = config['instance'] = ''
                     save_config()
                 return self.respond(200, {'ok': True})
+            if path == '/bridge/guard':
+                with lock:
+                    g = guard()
+                    def num(k, lo, hi):
+                        try:
+                            return max(lo, min(hi, int(float(b.get(k, g[k])))))
+                        except (TypeError, ValueError):
+                            return g[k]
+                    if 'enabled' in b:
+                        g['enabled'] = b.get('enabled') is True
+                    for k, lo, hi in (('start', 1, 1000), ('step', 0, 200), ('days_per_step', 1, 30), ('max', 1, 5000), ('min', 1, 1000)):
+                        g[k] = num(k, lo, hi)
+                    if g['min'] > g['start']:
+                        g['min'] = g['start']
+                    if g['max'] < g['start']:
+                        g['max'] = g['start']
+                    if b.get('reset_level'):
+                        g['level'], g['clean_days'] = g['start'], 0
+                        guard_event(g, 'reset', f'الحد اترجّع للبداية ({g["start"]})')
+                    g['level'] = max(g['min'], min(g['max'], g['level']))
+                    config['guard'] = g
+                    save_config()
+                return self.respond(200, {'guard': guard_public()})
+            if path == '/bridge/guard/clear':
+                guard_clear()
+                return self.respond(200, {'guard': guard_public()})
             if path == '/bridge/pacing':
                 with lock:
                     config['pacing'] = clean_pacing(b)
@@ -1819,7 +2008,7 @@ class Handler(BaseHTTPRequestHandler):
                 return {'found': True, 'id': fid, 'label': label, 'number': n, 'next': idx + 1,
                         'total': len(order), 'tried': tried, 'media_link': (att or {}).get('url', '') if kind == 'media' else ''}
             except ProviderError as exc:
-                if exc.kind in ('auth', 'network', 'disconnected', 'rate'):
+                if exc.kind in ('auth', 'network', 'disconnected', 'rate', 'restricted'):
                     raise
                 tried.append({'number': n, 'error': str(exc)})
         out = {'found': False, 'total': len(order), 'tried': tried}

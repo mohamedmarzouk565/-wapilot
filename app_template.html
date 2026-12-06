@@ -203,6 +203,12 @@ details>summary{cursor:pointer;font-weight:700;list-style:revert}
 @media(max-width:1100px){.layout{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(3,1fr)}.pacing-grid{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:720px){.shell{padding:12px}.top,.hero{align-items:flex-start;flex-direction:column}.metrics{grid-template-columns:repeat(2,1fr)}.two,.pacing-grid{grid-template-columns:1fr 1fr}.card{padding:14px}.metric strong{font-size:21px}.cm-live .numbers{grid-template-columns:repeat(2,1fr)}.tab{min-width:0;padding:10px}}
 
+/* ---- safety guard ---- */
+.guard-banner{padding:12px 14px;border-radius:12px;background:var(--green-soft);color:var(--green);font-weight:600;line-height:1.9;margin:0 0 14px;white-space:pre-line}
+.guard-banner.bad{background:var(--red-soft);color:var(--red);border:2px solid var(--red)}
+.guard-banner.warn{background:var(--amber-soft);color:var(--amber-ink)}
+.guard-alert{margin-top:14px;padding:14px 16px;border-radius:14px;font-weight:700;font-size:15px;line-height:1.9;border:2px solid var(--red);background:var(--red-soft);color:var(--red);white-space:pre-line}
+.pacing-grid:has(#pHour){grid-template-columns:repeat(6,minmax(0,1fr))}
 /* ---- saved library ---- */
 .lib-toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0 16px}
 .lib-toolbar input[type=search]{flex:1 1 220px;height:40px;padding:8px 12px;border:1px solid var(--line2);border-radius:11px;background:var(--surface);color:var(--text);outline:0}
@@ -266,6 +272,7 @@ video.lib-thumb{object-fit:contain;background:#000}
 </div><div class="notice" id="selectionSummary">لم يتم تحديد أرقام بعد.</div><div class="toolbar"><span class="sublabel">حدد المستلمين من النتائج المفلترة. الأرقام المُلغى اشتراكها لا تدخل قوائم الإرسال.</span><div class="btnbar"><button class="btn secondary sm" id="markOptin">تحديث الإذن المسجل للمحدد</button><button class="btn secondary sm" id="markOptout">إيقاف التواصل للمحدد</button><button class="btn secondary sm" id="exportContacts">تصدير CSV للنتائج</button></div></div><div class="tablebox"><table class="table"><thead><tr><th><input type="checkbox" id="pageToggle" title="تحديد الصفحة"></th><th>الاسم</th><th>رقم دولي</th><th>الدولة</th><th>الموافقة</th><th>آخر إرسال</th><th>إجراء</th></tr></thead><tbody id="contactRows"><tr><td colspan="7">ارفع ملف أرقام لبدء الاستخدام</td></tr></tbody></table></div><div class="toolbar" style="margin-top:13px"><span id="pageInfo" class="muted"></span><div class="pageButtons"><button class="btn secondary sm" id="prevPage">السابق</button><button class="btn secondary sm" id="nextPage">التالي</button></div></div></div></section>
 <section id="tab-compose" class="hidden"><div class="card">
 <div class="sectionline"><h3>✉ تجهيز حملة جديدة</h3><span class="badge" id="composeSelected">0 مستلم محدد</span></div>
+<div id="guardBanner" class="guard-banner"></div>
 <div class="field"><label>قناة الإرسال</label><select id="channel"><option value="wapilot">WaPilot — إرسال تلقائي</option><option value="whatsapp">WhatsApp عادي — يدوي رسالة رسالة</option></select></div>
 <div id="providerInfo" class="provider" style="margin-bottom:14px"></div>
 
@@ -314,6 +321,7 @@ video.lib-thumb{object-fit:contain;background:#000}
  <div class="field"><label for="pBreakEvery">استراحة بعد كل (رسالة)</label><input id="pBreakEvery" type="number" min="0" max="1000"></div>
  <div class="field"><label for="pBreakMinutes">مدة الاستراحة (دقيقة)</label><input id="pBreakMinutes" type="number" min="1" max="600"></div>
  <div class="field"><label for="pDaily">أقصى عدد في اليوم</label><input id="pDaily" type="number" min="1" max="5000"></div>
+ <div class="field"><label for="pHour">أقصى عدد في الساعة</label><input id="pHour" type="number" min="1" max="500"></div>
 </div>
 <div class="notice" id="pacingEstimate">—</div>
 
@@ -345,6 +353,7 @@ video.lib-thumb{object-fit:contain;background:#000}
     <div class="number"><b id="liveRemaining">0</b><span>باقي</span></div>
     <div class="number"><b id="liveTotal">0</b><span>الإجمالي</span></div>
   </div>
+  <div id="liveGuard" class="guard-alert hidden"></div>
   <div class="cm-meter" role="progressbar" aria-label="تقدم الحملة" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="liveProgress"><div class="cm-fill" id="liveFill"></div></div>
   <div class="cm-job-details"><strong id="livePercent">0%</strong><span id="liveCountdown">—</span></div>
   <div id="livePause" class="pause-box hidden"></div>
@@ -401,6 +410,23 @@ video.lib-thumb{object-fit:contain;background:#000}
  <img class="bridge-qr" id="qrImage" alt="QR من WaPilot"><div class="hint" id="qrHelp"></div>
 </div>
 
+
+<div class="card bridge-box" id="guardCard">
+ <h3>🛡 وضع الأمان — التسخين والحماية من القيد</h3>
+ <p class="hint">البرنامج بيبدأ بحد يومي صغير، ويزوّده بالتدريج بس بعد كام يوم من غير قيد. لو واتساب قيّد الرقم: بيقف <b>كل الإرسال 24 ساعة</b> (الإرسال وقت القيد بيطوّله)، وبعدها يرجع لوحده بحد أقل، ولو واتساب اتفصل يطلب منك QR.</p>
+ <div id="guardStatus" class="guard-banner"></div>
+ <label class="hint switchline"><input type="checkbox" id="gEnabled" checked> شغّل وضع الأمان (الحد اليومي بيتحسب لوحده)</label>
+ <div class="pacing-grid">
+  <div class="field"><label for="gStart">الحد في البداية</label><input id="gStart" type="number" min="1" max="1000"></div>
+  <div class="field"><label for="gStep">يزيد كام كل مرة</label><input id="gStep" type="number" min="0" max="200"></div>
+  <div class="field"><label for="gDays">بعد كام يوم من غير قيد</label><input id="gDays" type="number" min="1" max="30"></div>
+  <div class="field"><label for="gMax">أقصى حد</label><input id="gMax" type="number" min="1" max="5000"></div>
+  <div class="field"><label for="gMin">أقل حد بعد القيود</label><input id="gMin" type="number" min="1" max="1000"></div>
+ </div>
+ <div class="btnbar"><button class="btn secondary sm" id="gSave" type="button">💾 حفظ</button><button class="btn secondary sm" id="gReset" type="button">↺ رجّع الحد للبداية</button><button class="btn danger sm hidden" id="gClear" type="button">الرقم سليم — ألغِ الإيقاف</button></div>
+ <details style="margin-top:10px"><summary class="hint">سجل التسخين والقيود</summary><div id="guardEvents" class="hint"></div></details>
+</div>
+
 <div class="card bridge-box">
  <h3><span class="step-no">3</span> اكتشاف طريقة الإرسال — مرة واحدة بس</h3>
  <p class="hint">WaPilot عنده أكتر من شكل للطلبات، والبرنامج هيجرّب على <b>رقمك أنت</b> ويسألك «وصلتك؟». أول ما تقول «أيوه» بيحفظها ومش هتحتاج تعيدها. الطرق اللي WaPilot يرفضها بتتخطى من غير ما يتبعت حاجة.</p>
@@ -435,6 +461,7 @@ video.lib-thumb{object-fit:contain;background:#000}
  <div class="toolbar" style="margin:0"><b>📡 إرسال الحملة: <span id="miniCount">0 / 0</span></b><span class="btnbar"><button type="button" id="miniOpen" class="btn secondary sm">عرض</button><button type="button" id="miniStop" class="btn danger sm">إيقاف مؤقت</button></span></div>
  <div class="cm-meter"><div class="cm-fill" id="miniFill"></div></div>
  <div class="muted" id="miniState">جاري التحضير...</div>
+ <div id="miniGuard" class="guard-alert hidden" style="font-size:13px;padding:8px 10px;margin-top:8px"></div>
 </div>
 </main>
 <div class="backdrop hidden" id="modal"><div class="dialog"><div class="sectionline"><h3 id="modalTitle">تأكيد</h3><button class="btn secondary sm" id="modalClose">إغلاق</button></div><div class="modaltext" id="modalText"></div><div class="btnbar" style="margin-top:17px" id="modalActions"></div></div></div>
@@ -1099,14 +1126,14 @@ $('extractFile').onchange=async()=>{
 $('waAdd').onclick=async()=>{
  const fresh=waFound.filter(r=>!contacts.has(r.phone));
  const time=Date.now();
- const named=waFound.filter(r=>contacts.has(r.phone)&&r.name&&!contacts.get(r.phone).name).map(r=>({...contacts.get(r.phone),name:r.name,updated:time}));
- const rows=fresh.map((r,i)=>({phone:r.phone,name:r.name,country:r.country,consent:'unknown',added:time+i,updated:time,seen:1,source:'whatsapp'}));
+ const named=waFound.filter(r=>contacts.has(r.phone)).map(r=>{const c=contacts.get(r.phone);return {...c,name:c.name||r.name||'',chatted:true,updated:time}});
+ const rows=fresh.map((r,i)=>({phone:r.phone,name:r.name,country:r.country,consent:'unknown',added:time+i,updated:time,seen:1,source:'whatsapp',chatted:true}));
  const all=[...rows,...named];
  for(let i=0;i<all.length;i+=700)await putBatch(all.slice(i,i+700));
  for(const r of all)contacts.set(r.phone,r);
  current=new Set(waFound.map(r=>r.phone));currentName=waSourceLabel;$('currentFileLabel').textContent='آخر استيراد: '+waSourceLabel+' — '+fmt(current.size)+' رقم';
  recalc();
- show('waResult',`✅ اتضاف ${fmt(rows.length)} رقم جديد${named.length?` واتحدّث اسم ${fmt(named.length)} رقم`:''}. إجمالي الأرقام عندك دلوقتي: ${fmt(contacts.size)}.\nتقدر تشوفهم من «آخر ملف اترفع» فوق الجدول.`);
+ show('waResult',`✅ اتضاف ${fmt(rows.length)} رقم جديد${named.length?`، و${fmt(named.length)} رقم موجود اتعلّم إنه «كلّمك قبل كده» (هيتبعتله الأول)`:''}. إجمالي الأرقام عندك دلوقتي: ${fmt(contacts.size)}.\nتقدر تشوفهم من «آخر ملف اترفع» فوق الجدول.`);
 };
 $('waExcel').onclick=()=>{
  if(!waFound.length)return;
@@ -1121,6 +1148,19 @@ $('waSelectNew').onclick=()=>{
  selected.clear();for(const r of (fresh.length?fresh:waFound))if(contacts.has(r.phone)&&contacts.get(r.phone).consent!=='optout')selected.add(r.phone);
  render();show('waResult',$('waResult').textContent+`\n☑ اتحدد ${fmt(selected.size)} رقم — روح «إنشاء حملة».`);
 };
+/* people who chatted with us first: used to send to warm contacts before cold ones */
+window.cmApplyWaNumbers=async function(list){
+ const time=Date.now(),changed=[];let added=0,marked=0;
+ for(const x of list||[]){const z=normalize('+'+String(x.phone).replace(/^\+/,''),'INTL');if(z.error)continue;
+  const c=contacts.get(z.phone);
+  if(c){if(!c.chatted){changed.push({...c,chatted:true,name:c.name||String(x.name||'').slice(0,80),updated:time});marked++}}
+  else{changed.push({phone:z.phone,name:String(x.name||'').slice(0,80),country:z.country,consent:'unknown',added:time+added,updated:time,seen:1,source:'whatsapp',chatted:true});added++}}
+ for(let i=0;i<changed.length;i+=700)await putBatch(changed.slice(i,i+700));
+ for(const r of changed)contacts.set(r.phone,r);
+ if(changed.length)recalc();
+ return {added,marked};
+};
+window.cmWarmFirst=list=>list.map((r,i)=>[r,i]).sort((a,b)=>((b[0].chatted?1:0)-(a[0].chatted?1:0))||a[1]-b[1]).map(x=>x[0]);
 function restoreSelection(){try{const arr=JSON.parse(localStorage.getItem('cm_selected_v3')||'[]');if(Array.isArray(arr))for(const p of arr)if(contacts.has(p)&&contacts.get(p).consent!=='optout')selected.add(p)}catch{}}
 async function syncFromServer(){
  if(bridgeBase===null){setSavePill('● محفوظ في المتصفح فقط');return false}
@@ -1217,9 +1257,9 @@ async function refreshHealth(){
  const mk=H.media_kinds||{};
  el('mediaFormatLabel').textContent=Object.keys(mk).length?`🖼 الصور: ${mk.image?'✅ '+mk.image:'⬜ لسه — اختار صورة واعمل اكتشاف'}\n🎬 الفيديو: ${mk.video?'✅ '+mk.video:'⬜ لسه — اختار فيديو واعمل اكتشاف (لو هتبعت فيديوهات)'}${H.media_text_separate?'\n(الكلام بيتبعت في رسالة لوحده بعد الصورة/الفيديو)':''}`:H.media_format?'✅ متحددة: '+(H.media_label||H.media_format)+(H.media_text_separate?' — والكلام في رسالة لوحده بعد الصورة':''):'❌ لسه ما اتكشفتش — لازم تعملها مرة واحدة قبل ما تبعت صور.';
  el('mediaFormatHint').textContent=H.media_format?'✅ إرسال الصور جاهز. الصورة اللي تختارها من الجهاز بتترفع مرة واحدة على catbox.moe علشان تبقى رابط مباشر (WaPilot بيحتاج رابط)، وبعدين كل الرسايل بتستخدم نفس الرابط.':'ℹ لإرسال صورة مع الكلام لازم مرة واحدة: «إعدادات الربط» ← «اكتشاف» جنب الصورة (بعد ما تختار الصورة هنا).';
- if(!pacingLoaded&&H.pacing){pacingLoaded=true;const p=H.pacing;el('pMin').value=p.min_delay;el('pMax').value=p.max_delay;el('pBreakEvery').value=p.break_every;el('pBreakMinutes').value=p.break_minutes;el('pDaily').value=p.daily_limit;
+ if(!pacingLoaded&&H.pacing){pacingLoaded=true;const p=H.pacing;el('pMin').value=p.min_delay;el('pMax').value=p.max_delay;el('pBreakEvery').value=p.break_every;el('pBreakMinutes').value=p.break_minutes;el('pDaily').value=p.daily_limit;el('pHour').value=p.hour_limit||25;
   el('cTextPath').value=H.custom_text_path||'';el('cTextTemplate').value=H.custom_text_template||'';el('cMediaPath').value=H.custom_media_path||'';el('cMediaTemplate').value=H.custom_media_template||'';el('cUseText').checked=H.text_format==='custom';el('cUseMedia').checked=H.media_format==='custom'}
- renderChecklist();updateEstimate();show('statConsent',fmt(H.sent_today||0));
+ renderChecklist();updateEstimate();show('statConsent',fmt(H.sent_today||0));renderGuard(H.guard);
  return H;
 }
 let lastStatus=null;
@@ -1319,19 +1359,54 @@ el('sendTest').onclick=()=>busy('sendTest',async()=>{
 el('saveCustom').onclick=()=>busy('saveCustom',async()=>{try{await bridgeReq('/bridge/custom',{custom_text_path:el('cTextPath').value,custom_text_template:el('cTextTemplate').value,custom_media_path:el('cMediaPath').value,custom_media_template:el('cMediaTemplate').value,use_text:el('cUseText').checked,use_media:el('cUseMedia').checked});await refreshHealth();modal('اتحفظ','اتحفظ الإعداد اليدوي. جرّبه بـ«إرسال رسالة تجربة واحدة».')}catch(e){modal('ما اتحفظش',e.message)}});
 
 /* ---------- pacing ---------- */
-function pacing(){let p={min_delay:Math.max(20,pacing.n('pMin',45)),max_delay:Math.max(20,pacing.n('pMax',90)),break_every:Math.max(0,pacing.n('pBreakEvery',20)),break_minutes:Math.max(1,pacing.n('pBreakMinutes',10)),daily_limit:Math.max(1,pacing.n('pDaily',150))};if(p.max_delay<p.min_delay)p.max_delay=p.min_delay;return p}
+function pacing(){let p={min_delay:Math.max(20,pacing.n('pMin',45)),max_delay:Math.max(20,pacing.n('pMax',90)),break_every:Math.max(0,pacing.n('pBreakEvery',20)),break_minutes:Math.max(1,pacing.n('pBreakMinutes',10)),daily_limit:Math.max(1,pacing.n('pDaily',150)),hour_limit:Math.max(1,pacing.n('pHour',25))};if(p.max_delay<p.min_delay)p.max_delay=p.min_delay;return p}
 pacing.n=(id,d)=>{const v=Number(el(id).value);return el(id).value!==''&&Number.isFinite(v)?v:d};
+function dailyLimit(p){const g=H&&H.guard;return g&&g.enabled?g.level:p.daily_limit}
 function estimateSeconds(n,p){if(n<=1)return 0;const avg=(p.min_delay+p.max_delay)/2;let s=(n-1)*avg;if(p.break_every>0)s+=Math.floor((n-1)/p.break_every)*Math.max(0,p.break_minutes*60-avg);return s}
-function updateEstimate(){const p=pacing();const n=[...selected].filter(x=>contacts.get(x)&&contacts.get(x).consent!=='optout').length;
+function updateEstimate(){const p=pacing();p.daily_limit=dailyLimit(p);const n=[...selected].filter(x=>contacts.get(x)&&contacts.get(x).consent!=='optout').length;
  let t=`⏱ فاصل عشوائي بين ${p.min_delay} و${p.max_delay} ثانية${p.break_every?`، واستراحة ${p.break_minutes} دقيقة كل ${p.break_every} رسالة`:''}، وأقصى ${fmt(p.daily_limit)} رسالة في اليوم.`;
  if(n){const days=Math.ceil(n/p.daily_limit);t+=`\nالمحدد دلوقتي ${fmt(n)} رقم ← هياخد تقريبًا ${duration(estimateSeconds(Math.min(n,p.daily_limit),p))}${days>1?` في اليوم، على ${days} أيام (بيكمّل لوحده أول اليوم الجديد لو البرنامج مفتوح)`:''}.`}
  if(p.min_delay<30)t+='\n⚠ فاصل أقل من 30 ثانية بيزوّد احتمال إن واتساب يقفل الرقم.';
  if(p.daily_limit>250)t+='\n⚠ أكتر من 250 رسالة في اليوم من رقم عادي خطر على الرقم، خصوصًا لو جديد.';
  el('pacingEstimate').textContent=t}
 let pacingTimer=null;
-for(const id of ['pMin','pMax','pBreakEvery','pBreakMinutes','pDaily'])el(id).addEventListener('input',()=>{updateEstimate();try{updateAutoInfo()}catch{}clearTimeout(pacingTimer);pacingTimer=setTimeout(()=>{if(H)bridgeReq('/bridge/pacing',pacing()).catch(()=>{})},800)});
+for(const id of ['pMin','pMax','pBreakEvery','pBreakMinutes','pDaily','pHour'])el(id).addEventListener('input',()=>{updateEstimate();try{updateAutoInfo()}catch{}clearTimeout(pacingTimer);pacingTimer=setTimeout(()=>{if(H)bridgeReq('/bridge/pacing',pacing()).catch(()=>{})},800)});
 el('composeOnlyNew').onchange=()=>{el('sentFilter').value=el('composeOnlyNew').checked?'never':'all';recalc()};
 const _render=window.render;window.render=function(){_render.apply(this,arguments);updateEstimate();if(typeof updateAutoInfo==='function')try{updateAutoInfo()}catch{}};
+
+
+/* ---------- 🛡 safety guard: warm-up ladder + restriction alert ---------- */
+let guardLoaded=false,lastRestrictAt=0;
+function fmtTime(ms){return new Date(ms).toLocaleString('ar-EG',{weekday:'long',hour:'2-digit',minute:'2-digit'})}
+function guardText(g){
+ if(!g)return {cls:'warn',t:'—'};
+ if(g.restricted){const left=Math.max(0,g.restricted_until-Date.now());
+  return {cls:'bad',t:`⛔ الرقم اتقيد من واتساب (${fmtTime(g.restricted_at)}).\nالإرسال واقف لوحده لحد ${fmtTime(g.restricted_until)} — باقي ${duration(left/1000)}.\nبعدها هيكمّل لوحده بحد ${g.level} رسالة في اليوم (تسخين من جديد). لو واتساب اتفصل هيطلب منك QR.`}}
+ if(!g.enabled)return {cls:'warn',t:`⚠ وضع الأمان مقفول — الحد اليومي يدوي. اتبعت النهارده ${fmt(g.sent_today)}.`};
+ const next=g.level<g.max?`بعد ${g.days_per_step-g.clean_days} يوم كمان من غير قيد الحد يبقى ${Math.min(g.max,g.level+g.step)}.`:'وصلنا لأقصى حد.';
+ return {cls:'',t:`🛡 وضع الأمان شغال: الحد النهارده ${g.level} رسالة — اتبعت ${fmt(g.sent_today)}، والساعة دي ${fmt(g.sent_last_hour)}/${pacing().hour_limit}.\n${next}`};
+}
+function renderGuard(g){
+ if(!g)return;if(H)H.guard=g;
+ const {cls,t}=guardText(g);
+ for(const id of ['guardBanner','guardStatus']){const b=el(id);if(!b)continue;b.className='guard-banner'+(cls?' '+cls:'');b.textContent=t}
+ el('gClear').classList.toggle('hidden',!g.restricted);
+ const on=!!g.enabled;el('pDaily').disabled=on;el('autoDaily').disabled=on;
+ if(on){el('pDaily').title=el('autoDaily').title='بيتحدد لوحده من وضع الأمان';el('autoDaily').value=g.level;el('pDaily').value=g.level}
+ if(!guardLoaded){guardLoaded=true;el('gEnabled').checked=on;el('gStart').value=g.start;el('gStep').value=g.step;el('gDays').value=g.days_per_step;el('gMax').value=g.max;el('gMin').value=g.min}
+ el('guardEvents').innerHTML=(g.events||[]).length?(g.events||[]).map(e=>`<div>${e.type==='restricted'?'⛔':e.type==='up'?'⬆':e.type==='down'?'⬇':'•'} <span dir="ltr">${esc(new Date(e.t).toLocaleString('en-GB'))}</span> — ${esc(e.note)}</div>`).join(''):'لسه مفيش أحداث.';
+ if(g.restricted&&g.restricted_at&&g.restricted_at!==lastRestrictAt){
+  if(lastRestrictAt){toast('⛔ الرقم اتقيد دلوقتي — الإرسال وقف لوحده');flashTitle('⛔ الرقم اتقيد');try{if(window.Notification&&Notification.permission==='granted')new Notification('⛔ واتساب قيّد الرقم',{body:'الإرسال وقف لوحده لمدة 24 ساعة.'})}catch{}}
+  lastRestrictAt=g.restricted_at;
+ }else if(!lastRestrictAt)lastRestrictAt=g.restricted_at||-1;
+ updateEstimate();try{updateAutoInfo()}catch{}
+}
+let titleTimer=null;function flashTitle(t){const orig=document.title;let on=false,n=0;clearInterval(titleTimer);titleTimer=setInterval(()=>{document.title=(on=!on)?t:orig;if(++n>40){clearInterval(titleTimer);document.title=orig}},800)}
+el('gSave').onclick=()=>busy('gSave',async()=>{try{const r=await bridgeReq('/bridge/guard',{enabled:el('gEnabled').checked,start:+el('gStart').value,step:+el('gStep').value,days_per_step:+el('gDays').value,max:+el('gMax').value,min:+el('gMin').value});guardLoaded=false;renderGuard(r.guard);toast('💾 اتحفظ')}catch(e){modal('ما اتحفظش',e.message)}});
+el('gEnabled').onchange=()=>el('gSave').click();
+el('gReset').onclick=()=>busy('gReset',async()=>{const r=await bridgeReq('/bridge/guard',{reset_level:true});renderGuard(r.guard);toast('↺ الحد رجع للبداية')});
+el('gClear').onclick=async()=>{if(!(await ask('إلغاء الإيقاف؟','استخدم ده بس لو متأكد إن الرقم مش مقيد (مثلًا النت هو اللي فصل). الإرسال وقت القيد بيطوّل القيد وممكن يوصل لحظر نهائي.',[{name:'الرقم سليم — كمّل',value:1},{name:'لأ، استنى',secondary:true,value:0}])))return;const r=await bridgeReq('/bridge/guard/clear',{});renderGuard(r.guard)};
+try{if(window.Notification&&Notification.permission==='default')document.addEventListener('click',function once(){Notification.requestPermission().catch(()=>{});document.removeEventListener('click',once)},{once:true})}catch{}
 
 /* ---------- start a campaign ---------- */
 el('sendAutomatic').onclick=()=>busy('sendAutomatic',async()=>{
@@ -1344,7 +1419,7 @@ el('sendAutomatic').onclick=()=>busy('sendAutomatic',async()=>{
  if(st===false){if(await ask('واتساب مش متصل','WaPilot بيقول إن رقمك مش متصل. اربطه بالـQR الأول وإلا كل الرسائل هتفشل.',[{name:'روح للـQR',value:1},{name:'إلغاء',secondary:true,value:0}]))goTab('settings');return}
  const tmpl=finalTemplate();
  if(/\[[^\]]{1,30}\]/.test(tmpl)){const go=await ask('خانات فاضية','الرسالة فيها خانات بين [ ] زي [السعر] لسه ما اتملتش. تبعت كده؟',[{name:'ارجع أعدّل',value:0},{name:'ابعت كده',secondary:true,value:1}]);if(!go)return}
- const p=pacing();const n=v.ok.length;
+ const p=pacing();p.daily_limit=dailyLimit(p);v.ok=window.cmWarmFirst(v.ok);const n=v.ok.length;
  const name=el('campaignName').value.trim()||('حملة '+new Date().toLocaleDateString('en-GB'));
  try{
   show('composeStatus',v.attachment&&v.attachment.file?'⏳ بيرفع الصورة/الفيديو مرة واحدة علشان تبقى رابط، وبيجهّز الحملة...':'⏳ بيجهّز الحملة...');setTimeout(refreshLibrary,4000);
@@ -1362,12 +1437,12 @@ try{const saved=JSON.parse(localStorage.getItem('cm_auto_v2')||'{}');for(const k
 function autoSettings(){const n=(id,d,lo,hi)=>{const raw=el(id).value,v=Math.round(Number(raw));return raw!==''&&Number.isFinite(v)?Math.min(hi,Math.max(lo,v)):d};
  const a={batch:n('autoBatch',20,1,200),gap:n('autoGap',25,1,600),daily:n('autoDaily',150,1,5000),start:n('autoStart',0,0,23),end:n('autoEnd',24,1,24)};if(a.end<=a.start)a.end=Math.min(24,a.start+1);return a}
 function autoPool(){
- const src=el('autoScope').value==='filtered'?filtered.map(r=>contacts.get(r.phone)).filter(Boolean):[...contacts.values()].sort((a,b)=>(a.added||0)-(b.added||0));
- return src.filter(r=>r&&r.consent!=='optout'&&!r.lastSent);
+ const src=(el('autoScope').value==='filtered'?filtered.map(r=>contacts.get(r.phone)).filter(Boolean):[...contacts.values()]).sort((a,b)=>(a.added||0)-(b.added||0));
+ return window.cmWarmFirst(src.filter(r=>r&&r.consent!=='optout'&&!r.lastSent));
 }
 function autoIsMine(r){return r&&r.auto}
 function updateAutoInfo(){
- const a=autoSettings(),p=pacing(),pool=autoPool().length;
+ const a=autoSettings(),p=pacing(),poolList=autoPool(),pool=poolList.length;if(H&&H.guard&&H.guard.enabled)a.daily=H.guard.level;const warm=poolList.filter(r=>r.chatted).length;
  const live=lastDrawn&&lastDrawn.auto&&LIVE.includes(lastDrawn.status);
  const paused=lastDrawn&&lastDrawn.auto&&lastDrawn.status==='paused'&&lastDrawn.remaining>0;
  el('autoStartBtn').classList.toggle('hidden',!!(live||paused));
@@ -1381,7 +1456,7 @@ function updateAutoInfo(){
  const dayWork=Math.min(a.daily,pool)*perMsg+Math.max(0,batchesPerDay-1)*a.gap*60;
  const windowSec=(a.end-a.start)*3600;
  const days=pool?Math.ceil(pool/a.daily):0;
- t+=pool?`فاضل ${fmt(pool)} رقم ما اتبعتلهمش ← ${fmt(Math.ceil(pool/a.batch))} دفعة (كل دفعة ${a.batch}). في اليوم ${fmt(Math.min(a.daily,pool))} رسالة على ${batchesPerDay} دفعات، ${a.start===0&&a.end===24?'طول اليوم والليل':'من الساعة '+a.start+' لحد '+a.end} — هيخلصوا في حوالي ${days} ${days===1?'يوم':'أيام'}.`:'✅ مفيش أرقام باقية — كل الأرقام اتبعتلها.';
+ t+=pool?`${warm?`💬 ${fmt(warm)} منهم كلّموك قبل كده — هيتبعتلهم الأول.\n`:''}فاضل ${fmt(pool)} رقم ما اتبعتلهمش ← ${fmt(Math.ceil(pool/a.batch))} دفعة (كل دفعة ${a.batch}). في اليوم ${fmt(Math.min(a.daily,pool))} رسالة على ${batchesPerDay} دفعات، ${a.start===0&&a.end===24?'طول اليوم والليل':'من الساعة '+a.start+' لحد '+a.end} — هيخلصوا في حوالي ${days} ${days===1?'يوم':'أيام'}.`:'✅ مفيش أرقام باقية — كل الأرقام اتبعتلها.';
  if(pool&&dayWork>windowSec)t+=`\n⚠ الدفعات دي محتاجة حوالي ${duration(dayWork)} في اليوم، أكتر من مواعيد الإرسال (${a.end-a.start} ساعة) — قلّل الانتظار بين الدفعات أو وسّع المواعيد، وإلا هيبعت أقل من الحد اليومي.`;
  if(a.daily>250)t+='\n⚠ أكتر من 250 في اليوم خطر على الرقم.';
  el('autoInfo').textContent=t;
@@ -1398,17 +1473,20 @@ async function prechecks(attachment){
 el('autoStartBtn').onclick=()=>busy('autoStartBtn',async()=>{
  if(!el('messageText').value.trim())return modal('اكتب الرسالة','اكتب نص الرسالة في الخطوة 2 الأول.');
  let attachment;try{attachment=composeAttachment()}catch(e){return modal('الصورة',e.message)}
+ try{show('composeStatus','⏳ بيحدّث قائمة اللي كلّموك على الواتساب علشان يبعتلهم الأول...');const wn=await bridgeReq('/bridge/wa-numbers',undefined,{timeout:120000});await window.cmApplyWaNumbers(wn.numbers||[])}catch(e){}
+ show('composeStatus','');
  const pool=autoPool();
  if(!pool.length)return modal('مفيش حد باقي','كل الأرقام '+(el('autoScope').value==='filtered'?'اللي في نتيجة البحث ':'')+'اتبعتلها قبل كده.');
  if(!(await prechecks(attachment)))return;
  const tmpl=finalTemplate();
  if(/\[[^\]]{1,30}\]/.test(tmpl)){const go=await ask('خانات فاضية','الرسالة فيها خانات بين [ ] زي [السعر] لسه ما اتملتش. تبعت كده؟',[{name:'ارجع أعدّل',value:0},{name:'ابعت كده',secondary:true,value:1}]);if(!go)return}
- const a=autoSettings(),p=pacing();
+ const a=autoSettings(),p=pacing();if(H&&H.guard&&H.guard.enabled)a.daily=H.guard.level;
+ if(H&&H.guard&&H.guard.restricted)return modal('⛔ الرقم مقيد دلوقتي',guardText(H.guard).t+'\n\nاستنى لحد ما القيد يخلص — أو ابدأ دلوقتي والبرنامج هيستنى لوحده ويبدأ بعد القيد.');
  const name='🤖 '+(el('campaignName').value.trim()||'إرسال تلقائي '+new Date().toLocaleDateString('en-GB'));
  try{
   show('composeStatus',attachment&&attachment.file?'⏳ بيرفع الصورة وبيجهّز الإرسال التلقائي...':'⏳ بيجهّز الإرسال التلقائي...');setTimeout(refreshLibrary,4000);
   const r=await bridgeReq('/bridge/campaign',{auto:true,name,message:tmpl,attachment:await attachmentPayload(attachment),
-   pacing:{min_delay:p.min_delay,max_delay:p.max_delay,break_every:a.batch,break_minutes:a.gap,daily_limit:a.daily,start_hour:a.start,end_hour:a.end},
+   pacing:{min_delay:p.min_delay,max_delay:p.max_delay,break_every:a.batch,break_minutes:a.gap,daily_limit:a.daily,start_hour:a.start,end_hour:a.end,hour_limit:p.hour_limit},
    recipients:pool.map(x=>({phone:x.phone,name:x.name||'',consent:x.consent}))},{timeout:180000});
   campaigns.unshift({id:'CMP-'+Date.now(),name,channel:'wapilot',message:tmpl,attachment:attachmentSummary(attachment),date:new Date().toISOString(),recipients:pool.map(x=>x.phone),status:'بدأ',job_id:r.job_id});campaignsSave();renderCampaigns();
   show('composeStatus',`🤖 الإرسال التلقائي بدأ لـ ${fmt(r.total)} رقم${r.skipped?` (اتشال ${fmt(r.skipped)} كانوا اتبعتلهم قبل كده)`:''}: دفعات ${a.batch} كل ${a.gap} دقيقة، لحد ${a.daily} في اليوم. سيب اللابتوب مفتوح.`);
@@ -1514,8 +1592,8 @@ el('libUpload').onchange=async()=>{const files=[...el('libUpload').files];el('li
  await refreshLibrary();if(ok)toast(`💾 اتحفظ ${ok} ملف`)};
 
 /* ---------- live tracking ---------- */
-const STATES={night_wait:'برا مواعيد الإرسال — بيكمّل الصبح',running:'بتبدأ',sending:'بيبعت',waiting:'مستني الفاصل',resting:'استراحة',cooldown:'تهدئة (WaPilot طلب)',daily_wait:'وصل حد اليوم — بيكمّل بكرة',paused:'متوقفة مؤقتًا',stopped:'انتهت (أنت أوقفتها)',finished:'خلصت ✅'};
-const LIVE=['running','sending','waiting','resting','cooldown','daily_wait','night_wait'];
+const STATES={restricted_wait:'⛔ الرقم مقيد — واقف 24 ساعة',hour_wait:'وصل حد الساعة — مستني',night_wait:'برا مواعيد الإرسال — بيكمّل الصبح',running:'بتبدأ',sending:'بيبعت',waiting:'مستني الفاصل',resting:'استراحة',cooldown:'تهدئة (WaPilot طلب)',daily_wait:'وصل حد اليوم — بيكمّل بكرة',paused:'متوقفة مؤقتًا',stopped:'انتهت (أنت أوقفتها)',finished:'خلصت ✅'};
+const LIVE=['running','sending','waiting','resting','cooldown','daily_wait','night_wait','restricted_wait','hour_wait'];
 let lastDrawn=null;
 let currentJob='',currentName='',poller=null,polling=false,logRows=[];
 function appliedKey(id){return 'cm_applied_'+id}
@@ -1544,7 +1622,9 @@ function drawJob(r){
  let detail0=null;
  if(r.auto){const b=`الدفعة ${r.batch_no} من ${r.batch_total}`;
   detail0={sending:`${b} — بيبعت رسالة ${r.in_batch+1} من ${r.batch_size}`,waiting:`${b} — الرسالة ${r.in_batch+1} من ${r.batch_size} بعد ${nxt} ثانية`,resting:`✓ الدفعة ${Math.max(1,r.batch_no-1)} خلصت — ${b} هتبدأ بعد ${duration(nxt)}`,night_wait:`برا مواعيد الإرسال — هيبدأ تاني بعد ${duration(nxt)}`}[r.status]||null}
- const detail=detail0||{sending:'بيبعت للرقم رقم '+(r.processed+1),waiting:`الرسالة الجاية بعد ${nxt} ثانية`,resting:`استراحة لحماية الرقم — باقي ${duration(nxt)}`,cooldown:`WaPilot طلب تهدئة — هيكمّل بعد ${duration(nxt)}`,daily_wait:`وصلت ${fmt(r.sent_today)} رسالة النهارده — هيكمّل بعد ${duration(nxt)}`,finished:'اتبعت لكل الأرقام',paused:'متوقفة — اضغط «استكمال»',stopped:'الحملة انتهت',running:'بيبدأ...'}[r.status]||'';
+ if(r.status==='restricted_wait')detail0=`⛔ الرقم اتقيد — هيكمّل لوحده بعد ${duration(nxt)} بحد أقل`;
+ if(r.status==='hour_wait')detail0=`وصل حد الساعة (${pacing().hour_limit}) — هيكمّل بعد ${duration(nxt)}`;
+ const detail=(detail0||{sending:'بيبعت للرقم رقم '+(r.processed+1),waiting:`الرسالة الجاية بعد ${nxt} ثانية`,resting:`استراحة لحماية الرقم — باقي ${duration(nxt)}`,cooldown:`WaPilot طلب تهدئة — هيكمّل بعد ${duration(nxt)}`,daily_wait:`وصلت ${fmt(r.sent_today)} رسالة النهارده — هيكمّل بعد ${duration(nxt)}`,finished:'اتبعت لكل الأرقام',paused:'متوقفة — اضغط «استكمال»',stopped:'الحملة انتهت',running:'بيبدأ...'}[r.status]||'')+(r.slow&&['waiting','sending'].includes(r.status)?' • 🐢 هدّينا شوية علشان الفشل زاد':'');
  el('liveCountdown').textContent=detail;
  el('livePause').classList.toggle('hidden',r.status!=='paused');el('livePause').textContent=r.status==='paused'?'⏸ '+(r.pause_reason||'متوقفة'):'';
  el('liveError').textContent=r.last_error?'آخر خطأ: '+r.last_error:'';
@@ -1553,6 +1633,9 @@ function drawJob(r){
  el('liveBtnStop').classList.toggle('hidden',r.status==='finished'||r.status==='stopped');
  el('miniFill').style.width=r.percent+'%';el('miniCount').textContent=fmt(r.accepted)+' / '+fmt(r.total);el('miniState').textContent=(STATES[r.status]||r.status)+(detail?' • '+detail:'')+(r.failed?' • فشل: '+r.failed:'');
  el('miniStop').classList.toggle('hidden',!LIVE.includes(r.status));
+ const gr=r.guard,restricted=r.status==='restricted_wait'||(gr&&gr.restricted);
+ for(const id of ['liveGuard','miniGuard']){el(id).classList.toggle('hidden',!restricted);if(restricted)el(id).textContent=gr?guardText(gr).t:'⛔ الرقم اتقيد'}
+ if(gr)renderGuard(gr);
  lastDrawn=r;updateAutoInfo();
 }
 function addLog(results){
