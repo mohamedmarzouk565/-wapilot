@@ -1,0 +1,153 @@
+<section id="tab-compose" class="hidden"><div class="card">
+<div class="sectionline"><h3>✉ تجهيز حملة جديدة</h3><span class="badge" id="composeSelected">0 مستلم محدد</span></div>
+<div class="field"><label>قناة الإرسال</label><select id="channel"><option value="wapilot">WaPilot — إرسال تلقائي</option><option value="whatsapp">WhatsApp عادي — يدوي رسالة رسالة</option></select></div>
+<div id="providerInfo" class="provider" style="margin-bottom:14px"></div>
+
+<div class="step-title"><span class="step-no">1</span> المستلمين</div>
+<div class="notice" id="composeRecipients">لسه ما حددتش أرقام. حدد من تبويب «جهات الاتصال» أو اختار دفعة هنا.</div>
+<label class="hint switchline"><input type="checkbox" id="composeOnlyNew"> اعرض/قسّم الدفعات على الأرقام اللي <b>ما اتبعتلهاش</b> قبل كده بس</label>
+<div class="cm-batch-panel" id="cmBatchPanelCompose">
+  <div class="cm-batch-title">📦 دفعات الإرسال — 30 رقمًا في كل دفعة</div>
+  <div class="cm-batch-help">اختار رقم الدفعة (اكتب «5» أو «الخامسة»). كل دفعة بتلغي تحديد اللي قبلها. لو مفعّل «الأرقام اللي ما اتبعتلهاش» هتلاقي الدفعة 1 دايمًا هي الـ30 اللي عليهم الدور.</div>
+  <div class="cm-batch-grid">
+    <div class="cm-batch-lookup"><label for="cmBatchSearchCompose">🔎 اختار الدفعة</label>
+      <div class="cm-batch-searchrow"><input id="cmBatchSearchCompose" type="text" autocomplete="off" placeholder="مثال: 1 أو الدفعة الخامسة" aria-expanded="false" aria-controls="cmBatchDropdownCompose">
+      <button type="button" class="btn secondary" id="cmBatchToggleCompose" title="عرض قائمة الدفعات">▾</button></div>
+      <div id="cmBatchDropdownCompose" class="cm-batch-dropdown" role="listbox"></div>
+    </div>
+    <div class="cm-batch-actions"><button type="button" class="btn secondary sm" id="cmBatchPrevCompose">السابقة ◀</button><button type="button" class="btn secondary sm" id="cmBatchNextCompose">التالية ▶</button></div>
+  </div>
+  <div class="cm-batch-info" id="cmBatchInfoCompose">اختار دفعة علشان تتحدد أرقامها تلقائيًا.</div>
+</div>
+
+<div class="step-title"><span class="step-no">2</span> الرسالة</div>
+<div class="two"><div class="field"><label for="campaignName">اسم الحملة</label><input id="campaignName" placeholder="مثال: عمرة رجب — 15 يوم"></div>
+<div class="field"><label for="templateSelect">قوالب جاهزة (عمرة / حج)</label><select id="templateSelect"><option value="">— اختار قالب أو اكتب رسالتك —</option></select></div></div>
+<div class="field"><label for="messageText">نص الرسالة — اكتب {name} مكان اسم العميل</label><textarea id="messageText" style="min-height:150px" placeholder="أهلًا {name}، يسعدنا نبلغك بعرض عمرة..."></textarea>
+<div class="hint" id="messageCount"></div></div>
+<label class="hint switchline"><input type="checkbox" id="addOptout" checked> أضف في آخر الرسالة: «لو مش حابب تستقبل عروضنا ابعت كلمة إيقاف» (بيقلل البلاغات والحظر)</label>
+
+<div class="step-title"><span class="step-no">3</span> صورة أو فيديو مع الرسالة (اختياري)</div>
+<div id="composeAttachment" class="field">
+<select id="attachmentType"><option value="">بدون صورة أو فيديو</option><option value="image">صورة</option><option value="video">فيديو</option></select>
+<div class="btnbar" style="margin-top:8px"><label class="btn secondary" for="attachmentFile">📎 اختار صورة أو فيديو من الجهاز</label>
+<input id="attachmentFile" type="file" accept="image/*,video/*" class="hidden">
+<button type="button" class="btn secondary hidden" id="removeAttachmentFile">إزالة الملف</button></div>
+<div class="hint paste-zone" id="attachmentPasteHint" tabindex="0">أو انسخ الصورة واضغط هنا ثم Ctrl+V (أو الصقها جوه مربع الرسالة)</div>
+<div class="hint" id="attachmentFileStatus" role="status"></div><div id="attachmentPreview"></div>
+<div id="attachmentLink" class="field hidden"><label for="attachmentUrl">أو رابط مباشر للصورة/الفيديو (HTTPS) — اختياري بدل الملف</label>
+<input id="attachmentUrl" type="url" dir="ltr" placeholder="https://.../offer.jpg"></div>
+<div class="hint" id="mediaFormatHint"></div>
+</div>
+
+<div class="step-title"><span class="step-no">4</span> سرعة الإرسال — حماية رقمك من الحظر</div>
+<div class="pacing-grid">
+ <div class="field"><label for="pMin">أقل فاصل (ثانية)</label><input id="pMin" type="number" min="20" max="3600"></div>
+ <div class="field"><label for="pMax">أكبر فاصل (ثانية)</label><input id="pMax" type="number" min="20" max="3600"></div>
+ <div class="field"><label for="pBreakEvery">استراحة بعد كل (رسالة)</label><input id="pBreakEvery" type="number" min="0" max="1000"></div>
+ <div class="field"><label for="pBreakMinutes">مدة الاستراحة (دقيقة)</label><input id="pBreakMinutes" type="number" min="1" max="600"></div>
+ <div class="field"><label for="pDaily">أقصى عدد في اليوم</label><input id="pDaily" type="number" min="1" max="5000"></div>
+</div>
+<div class="notice" id="pacingEstimate">—</div>
+
+<div class="two"><div class="field"><label>شكل الرسالة عند العميل</label><div class="notice wa-bubble" id="previewMsg">اكتب الرسالة فوق...</div></div>
+<div class="field"><label>قبل ما تبعت</label><p class="hint">✔ اتأكد إن «إعدادات الربط» فيها ✅ عند «الكلام» (و«الصور» لو هتبعت صورة).<br>✔ ابدأ بدفعة صغيرة (30) وشوف النتيجة.<br>✔ الأرقام اللي اتبعتلها بتتعلم تلقائيًا، فمش هتبعت لحد مرتين بالغلط.</p></div></div>
+<div class="btnbar"><button class="btn good" id="sendAutomatic">🚀 ابدأ الإرسال عبر WaPilot</button><button class="btn secondary" id="saveCampaign">حفظ كمسودة</button><button class="btn secondary" id="exportCampaign">تصدير القائمة CSV</button><button class="btn" id="manualOpen">فتح أول رسالة في WhatsApp</button></div>
+
+<div class="auto-card" id="autoCard">
+ <div class="step-title" style="margin-top:0"><span class="step-no">🤖</span> الإرسال التلقائي — دفعات ورا بعض لوحده</div>
+ <p class="hint">اكتب الرسالة فوق (وحط الصورة لو عايز)، ودوس «بدء الإرسال التلقائي». البرنامج هياخد <b>كل اللي ما اتبعتلهمش</b> بالترتيب، يبعت دفعة، يستنى، يبعت الدفعة اللي بعدها... لحد الحد اليومي، ويكمّل تاني يوم لوحده لحد ما يخلصوا. مش محتاج تحدد أرقام ولا دفعات.</p>
+ <div class="pacing-grid">
+  <div class="field"><label for="autoBatch">عدد الدفعة</label><input id="autoBatch" type="number" min="1" max="200" value="20"></div>
+  <div class="field"><label for="autoGap">انتظار بين الدفعات (دقيقة)</label><input id="autoGap" type="number" min="1" max="600" value="25"></div>
+  <div class="field"><label for="autoDaily">أقصى عدد في اليوم</label><input id="autoDaily" type="number" min="1" max="5000" value="150"></div>
+  <div class="field"><label for="autoStart">من الساعة (0 = طول اليوم)</label><input id="autoStart" type="number" min="0" max="23" value="0"></div>
+  <div class="field"><label for="autoEnd">لحد الساعة (24 = طول اليوم)</label><input id="autoEnd" type="number" min="1" max="24" value="24"></div>
+ </div>
+ <div class="field"><label for="autoScope">مين يتبعتله</label><select id="autoScope"><option value="all">كل الأرقام المحفوظة اللي ما اتبعتلهاش</option><option value="filtered">نتيجة البحث/الفلاتر الحالية بس (اللي ما اتبعتلهاش)</option></select></div>
+ <div class="notice" id="autoInfo">—</div>
+ <div class="btnbar" style="margin-top:10px"><button class="btn good" id="autoStartBtn" type="button">🤖 بدء الإرسال التلقائي</button><button class="btn danger hidden" id="autoStopBtn" type="button">⏹ إيقاف الإرسال التلقائي</button><button class="btn good hidden" id="autoResumeBtn" type="button">▶ استكمال الإرسال التلقائي</button></div>
+ <div class="hint">جوه الدفعة الواحدة الفاصل بين كل رسالة والتانية من خانات الخطوة 4 (أقل/أكبر فاصل). سيب اللابتوب مفتوح وفي الشاحن، والشباك الأزرق الصغير مفتوح. لو اللابتوب اتقفل أو اتعمله ريستارت، أول ما تفتح البرنامج تاني بيكمّل لوحده.</div>
+</div>
+
+<section id="liveCampaignPanel" class="cm-live hidden" role="status" aria-live="off">
+  <h3>📡 عدّاد الحملة: <span id="liveName"></span> <span id="liveState" class="badge">—</span></h3>
+  <div class="numbers">
+    <div class="number"><b id="liveAccepted">0</b><span>اتبعتت</span></div>
+    <div class="number"><b id="liveFailed">0</b><span>فشلت</span></div>
+    <div class="number"><b id="liveRemaining">0</b><span>باقي</span></div>
+    <div class="number"><b id="liveTotal">0</b><span>الإجمالي</span></div>
+  </div>
+  <div class="cm-meter" role="progressbar" aria-label="تقدم الحملة" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="liveProgress"><div class="cm-fill" id="liveFill"></div></div>
+  <div class="cm-job-details"><strong id="livePercent">0%</strong><span id="liveCountdown">—</span></div>
+  <div id="livePause" class="pause-box hidden"></div>
+  <div id="liveError" class="status" style="color:var(--red)"></div>
+  <div class="btnbar" style="margin-top:10px"><button class="btn secondary sm" id="liveBtnPause">⏸ إيقاف مؤقت</button><button class="btn good sm hidden" id="liveBtnResume">▶ استكمال</button><button class="btn danger sm" id="liveBtnStop">⏹ إنهاء الحملة</button><button class="btn secondary sm" id="liveBtnFailed">⬇ تحميل الأرقام اللي فشلت</button></div>
+  <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">سجل آخر الرسائل</summary><div class="tablebox" style="max-height:240px"><table class="table"><thead><tr><th>#</th><th>الرقم</th><th>النتيجة</th><th>الوقت</th></tr></thead><tbody id="liveLog"></tbody></table></div></details>
+  <div class="foot">«اتبعتت» = WaPilot استلم الرسالة وقبلها. التأكيد النهائي إنها وصلت بيظهر عندك في واتساب نفسه.</div>
+</section>
+<div id="composeStatus" class="status"></div>
+</div></section>
+
+<section id="tab-campaigns" class="hidden"><div class="card"><h3>📡 حملات الإرسال على السيرفر</h3><p class="hint">كل حملة بتتحفظ خطوة بخطوة. لو البرنامج أو النت أو واتساب فصل، ارجع هنا واضغط «استكمال» وهيكمّل من نفس المكان.</p>
+<div class="tablebox"><table class="table"><thead><tr><th>الحملة</th><th>التاريخ</th><th>اتبعتت / الإجمالي</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody id="jobsRows"><tr><td colspan="5">—</td></tr></tbody></table></div>
+<div class="btnbar" style="margin-top:10px"><button class="btn secondary sm" id="refreshJobs">↻ تحديث</button></div></div>
+<div class="card"><h3>📋 المسودات المحفوظة</h3><div class="tablebox"><table class="table"><thead><tr><th>الحملة</th><th>القناة</th><th>المستلمون</th><th>التاريخ</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody id="campaignRows"></tbody></table></div></div></section>
+
+<section id="tab-settings" class="hidden">
+<div class="card">
+ <div class="sectionline"><h3>⚙ إعدادات الربط</h3><span class="badge" id="serverBadge">…</span></div>
+ <div id="settingsChecklist" class="checklist"></div>
+</div>
+
+<div class="card bridge-box">
+ <h3><span class="step-no">1</span> ربط حساب WaPilot</h3>
+ <div id="linkedBox" class="linked-box hidden">
+  <div><b>🔒 مربوط بشكل دائم</b> — مش محتاج تحط المفتاح تاني، حتى لو قفلت البرنامج أو الجهاز.</div>
+  <div class="linked-grid"><div>الرقم (Instance): <b id="linkedInstance" dir="ltr">—</b></div><div>المفتاح: <b id="linkedToken" dir="ltr">—</b></div></div>
+  <div class="bridge-tools"><button class="btn secondary sm" id="changeToken" type="button">🔑 تغيير المفتاح</button><button class="btn secondary sm" id="changeInstance" type="button">📱 تغيير الرقم</button><button class="btn danger sm" id="unlinkAccount" type="button">فصل الحساب</button></div>
+ </div>
+ <div id="tokenForm">
+ <p class="hint">من حسابك في WaPilot انسخ الـ API Token والصقه هنا <b>مرة واحدة</b>. بيتحفظ بشكل دائم على جهازك في فولدر البرنامج (data/config.json) ومش بيتبعت لأي حد غير WaPilot. لو المفتاح اتغير بعدين، ارجع هنا واضغط «تغيير المفتاح».</p>
+ <div class="field"><label for="easyToken">مفتاح WaPilot (Token)</label><input id="easyToken" type="password" autocomplete="off" placeholder="الصق المفتاح هنا"></div>
+ </div>
+ <div class="bridge-tools"><button class="btn good" id="connectEasy" type="button">🔗 ربط الحساب</button><button class="btn secondary" id="openWaPilot" type="button">↗ فتح حساب WaPilot</button><span id="easyInstance" class="badge">لم يتم الربط</span></div>
+ <div class="field hidden" id="selectInstanceWrap" style="margin-top:12px"><label for="easyInstanceSelect">عندك أكتر من رقم — اختار اللي هتبعت منه</label><select id="easyInstanceSelect"></select><button class="btn secondary sm" id="selectEasyInstance" type="button" style="margin-top:8px">استخدام الرقم ده</button></div>
+</div>
+
+<div class="card bridge-box">
+ <h3><span class="step-no">2</span> حالة واتساب</h3>
+ <p class="hint">لو الحالة «متصل» مش محتاج QR. لو «غير متصل» اضغط QR وامسحه من الموبايل: واتساب ← الأجهزة المرتبطة ← ربط جهاز.</p>
+ <div class="bridge-tools"><button class="btn secondary" id="checkWaStatus" type="button">↻ فحص الاتصال</button><button class="btn secondary" id="showQR" type="button">▦ عرض QR</button><button class="btn secondary" id="openInstancePage" type="button">↗ صفحة الرقم في WaPilot (QR / كود)</button></div>
+ <img class="bridge-qr" id="qrImage" alt="QR من WaPilot"><div class="hint" id="qrHelp"></div>
+</div>
+
+<div class="card bridge-box">
+ <h3><span class="step-no">3</span> اكتشاف طريقة الإرسال — مرة واحدة بس</h3>
+ <p class="hint">WaPilot عنده أكتر من شكل للطلبات، والبرنامج هيجرّب على <b>رقمك أنت</b> ويسألك «وصلتك؟». أول ما تقول «أيوه» بيحفظها ومش هتحتاج تعيدها. الطرق اللي WaPilot يرفضها بتتخطى من غير ما يتبعت حاجة.</p>
+ <div class="two"><div class="field"><label for="testPhone">رقمك اللي هتستقبل عليه التجربة</label><input id="testPhone" dir="ltr" placeholder="2010xxxxxxxx أو 9665xxxxxxxx"></div>
+ <div class="field"><label for="testMessage">نص التجربة</label><input id="testMessage" value="تجربة Campaign Manager"></div></div>
+ <label class="hint switchline"><input id="ownPhoneConfirm" type="checkbox"> أؤكد إن ده رقمي</label>
+ <div class="format-rows">
+  <div class="format-row"><div><b>✉ الكلام</b><div class="hint" id="textFormatLabel">—</div></div><div class="btnbar"><button class="btn good sm" id="detectText" type="button">اكتشاف</button><button class="btn secondary sm" id="forgetText" type="button">إعادة</button></div></div>
+  <div class="format-row"><div><b>🖼 الصورة/الفيديو مع الكلام</b><div class="hint" id="mediaFormatLabel">—</div><div class="hint">اختار الصورة الأول من تبويب «إنشاء حملة».</div></div><div class="btnbar"><button class="btn good sm" id="detectMedia" type="button">اكتشاف</button><button class="btn secondary sm" id="forgetMedia" type="button">إعادة</button></div></div>
+ </div>
+ <div class="bridge-tools" style="margin-top:12px"><label class="hint"><input type="checkbox" id="testWithAttachment"> بالصورة المختارة</label><button class="btn secondary" id="sendTest">إرسال رسالة تجربة واحدة</button></div>
+ <div id="sendStatus" class="bridge-status" style="margin-top:10px">—</div>
+</div>
+
+<details class="card bridge-box" id="advancedConnect"><summary style="cursor:pointer;font-weight:bold">🛠 إعداد يدوي من توثيق WaPilot (لو الاكتشاف التلقائي ما نجحش)</summary>
+ <p class="hint">افتح صفحة الـAPI في حسابك (app.wapilot.net/api-doc/v2)، وانسخ المسار وشكل الـJSON. المتغيرات: {instance_id} {phone} {message} {media_url} {media_type} {media_base64} {media_data_url} {media_mime} {media_name}</p>
+ <div class="field"><label for="cTextPath">مسار إرسال الكلام</label><input id="cTextPath" dir="ltr" placeholder="/v2/{instance_id}/send-message"></div>
+ <div class="field"><label for="cTextTemplate">JSON إرسال الكلام</label><textarea id="cTextTemplate" dir="ltr" style="min-height:70px" placeholder='{"chat_id":"{phone}","text":"{message}"}'></textarea></div>
+ <label class="hint"><input type="checkbox" id="cUseText"> استخدم الإعداد اليدوي للكلام</label>
+ <div class="field" style="margin-top:10px"><label for="cMediaPath">مسار إرسال الصورة</label><input id="cMediaPath" dir="ltr" placeholder="/v2/{instance_id}/send-image"></div>
+ <div class="field"><label for="cMediaTemplate">JSON إرسال الصورة</label><textarea id="cMediaTemplate" dir="ltr" style="min-height:70px" placeholder='{"chat_id":"{phone}","url":"{media_url}","caption":"{message}"}'></textarea></div>
+ <label class="hint"><input type="checkbox" id="cUseMedia"> استخدم الإعداد اليدوي للصور</label>
+ <div class="bridge-tools" style="margin-top:10px"><button class="btn secondary" id="saveCustom" type="button">حفظ الإعداد اليدوي</button></div>
+</details>
+
+<div class="card bridge-box"><h3>✅ بدائل لو WaPilot API واقف</h3><p class="hint">تقدر تبعت من لوحة حملات WaPilot نفسها بتصدير القائمة CSV من «إنشاء حملة»، أو يدويًا من WhatsApp Web.</p>
+<div class="bridge-tools"><button class="btn secondary" type="button" id="openCampaignsWaPilot">↗ حملات WaPilot</button><button class="btn secondary" type="button" id="openWhatsAppWeb">↗ WhatsApp Web</button></div>
+<div id="bridgeStatus" class="bridge-status" style="margin-top:12px">—</div></div>
+</section>

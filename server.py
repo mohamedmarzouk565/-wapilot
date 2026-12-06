@@ -1,0 +1,1534 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Campaign Manager Pro V3 — local bridge between the browser page and WaPilot.
+
+* Runs only on 127.0.0.1 (never reachable from the internet). Python 3.9+, no extra packages.
+* Saves everything in the "data" folder next to this file, so numbers, campaigns,
+  WaPilot settings and campaign progress survive closing the browser or the program.
+* Sends one message at a time with random pauses, rests, a daily cap, and stops by
+  itself when WhatsApp disconnects, so a campaign can be continued later.
+"""
+import base64
+import binascii
+import datetime as dt
+import errno
+import hashlib
+import io
+import json
+import os
+import random
+import re
+import secrets
+import socket
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT / "vendor"))
+try:
+    import qrcode
+    from qrcode.image.svg import SvgPathImage
+except ImportError:  # pragma: no cover
+    qrcode = None
+    SvgPathImage = None
+
+VERSION = '3.0'
+API_HOST = os.environ.get('CM_WAPILOT_API', 'https://api.wapilot.net')        # official v2 host
+LEGACY_HOST = os.environ.get('CM_WAPILOT_LEGACY', 'https://wapilot.net')      # older host used by V2.x
+PORT, LAST_PORT = 8765, 8770
+TEMPLATE = ROOT / 'app_template.html'
+DIRECT_HTML = ROOT / 'Campaign_Manager.html'
+DATA = ROOT / 'data'
+JOBS_DIR = DATA / 'jobs'
+MEDIA_DIR = DATA / 'media'
+CONFIG_FILE = DATA / 'config.json'
+STORE_FILE = DATA / 'store.json'
+STATS_FILE = DATA / 'daily_stats.json'
+KEY_FILE = DATA / 'key.txt'
+HOSTED_FILE = DATA / 'hosted_media.json'
+# WaPilot fetches media from a public link, so a picked/pasted file is uploaded once to a free file host.
+UPLOAD_HOSTS = [h for h in os.environ.get('CM_UPLOAD_HOSTS', 'https://catbox.moe/user/api.php|https://litterbox.catbox.moe/resources/internals/api.php').split('|') if h]
+MAX_MEDIA = 16 * 1024 * 1024
+MIN_DELAY = max(1, int(os.environ.get('CM_MIN_DELAY', '20')))  # floor between messages (tests can lower it)
+PHONE_RE = re.compile(r'[1-9]\d{8,14}')
+INSTANCE_RE = re.compile(r'[a-zA-Z0-9_-]{1,100}')
+
+lock = threading.RLock()
+jobs = {}
+active_job = None
+
+DEFAULT_PACING = {'min_delay': 45, 'max_delay': 90, 'break_every': 20, 'break_minutes': 10,
+                  'daily_limit': 150, 'status_every': 10, 'start_hour': 0, 'end_hour': 24}
+MINUTE = max(1, int(os.environ.get('CM_MINUTE_SECONDS', '60')))  # tests can shrink a minute
+DEFAULT_CONFIG = {'token': '', 'instance': '', 'text_format': '', 'media_format': '', 'media_text_separate': False,
+                  'custom_text_path': '', 'custom_text_template': '',
+                  'custom_media_path': '', 'custom_media_template': '',
+                  'pacing': dict(DEFAULT_PACING)}
+
+
+# ---------------------------------------------------------------- storage helpers
+def ensure_dirs():
+    for d in (DATA, JOBS_DIR, MEDIA_DIR):
+        d.mkdir(parents=True, exist_ok=True)
+
+
+def read_json(path, default):
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def write_json(path, obj):
+    """Atomic write: a crash never leaves a half-written file."""
+    tmp = path.with_suffix(path.suffix + '.tmp')
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(obj, f, ensure_ascii=False)
+    os.replace(tmp, path)
+
+
+def load_config():
+    cfg = dict(DEFAULT_CONFIG)
+    cfg.update(read_json(CONFIG_FILE, {}))
+    pacing = dict(DEFAULT_PACING)
+    pacing.update(cfg.get('pacing') or {})
+    cfg['pacing'] = clean_pacing(pacing)
+    cfg.setdefault('media_text_separate', False)
+    return cfg
+
+
+def save_config():
+    with lock:
+        write_json(CONFIG_FILE, config)
+
+
+def clean_pacing(p):
+    def num(key, lo, hi):
+        try:
+            v = int(float(p.get(key, DEFAULT_PACING[key])))
+        except (TypeError, ValueError):
+            v = DEFAULT_PACING[key]
+        return max(lo, min(hi, v))
+    out = {'min_delay': num('min_delay', MIN_DELAY, 3600), 'max_delay': num('max_delay', MIN_DELAY, 3600),
+           'break_every': num('break_every', 0, 1000), 'break_minutes': num('break_minutes', 1, 600),
+           'daily_limit': num('daily_limit', 1, 5000), 'status_every': num('status_every', 1, 100),
+           'start_hour': num('start_hour', 0, 23), 'end_hour': num('end_hour', 1, 24)}
+    if out['end_hour'] <= out['start_hour']:
+        out['end_hour'] = min(24, out['start_hour'] + 1)
+    if out['max_delay'] < out['min_delay']:
+        out['max_delay'] = out['min_delay']
+    return out
+
+
+def access_key():
+    ensure_dirs()
+    key = ''
+    try:
+        key = KEY_FILE.read_text('utf-8').strip()
+    except OSError:
+        pass
+    if not re.fullmatch(r'[a-f0-9]{48}', key):
+        key = secrets.token_hex(24)
+        KEY_FILE.write_text(key, 'utf-8')
+    return key
+
+
+def today():
+    return dt.date.today().isoformat()
+
+
+def sent_today():
+    with lock:
+        s = read_json(STATS_FILE, {})
+        return int(s.get(today(), 0))
+
+
+def count_sent():
+    with lock:
+        s = read_json(STATS_FILE, {})
+        s = {k: v for k, v in s.items() if k >= (dt.date.today() - dt.timedelta(days=30)).isoformat()}
+        s[today()] = int(s.get(today(), 0)) + 1
+        write_json(STATS_FILE, s)
+
+
+ensure_dirs()
+config = load_config()
+ACCESS_KEY = access_key()
+
+
+# ---------------------------------------------------------------- WaPilot HTTP
+class ProviderError(Exception):
+    """kind: auth | rate | endpoint | recipient | network | response | disconnected"""
+    def __init__(self, kind, message, code=None):
+        super().__init__(message)
+        self.kind = kind
+        self.code = code
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None  # never forward the token to another address
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
+
+
+def short_reason(raw):
+    try:
+        obj = json.loads(raw.decode('utf-8'))
+    except (ValueError, UnicodeDecodeError, AttributeError):
+        return ''
+    if isinstance(obj, dict):
+        for key in ('message', 'error', 'detail', 'msg', 'reason'):
+            v = obj.get(key)
+            if isinstance(v, str) and v.strip():
+                return re.sub(r'\d{9,15}', '•••', v.strip())[:160]
+            if isinstance(v, dict):
+                for k2 in ('message', 'detail'):
+                    if isinstance(v.get(k2), str):
+                        return re.sub(r'\d{9,15}', '•••', v[k2])[:160]
+    return ''
+
+
+def http_json(method, url, payload=None, timeout=30):
+    with lock:
+        token = config['token']
+    if not token:
+        raise ProviderError('auth', 'أدخل مفتاح WaPilot (Token) من تبويب «إعدادات الربط» أولًا')
+    data = json.dumps(payload, ensure_ascii=False).encode('utf-8') if payload is not None else None
+    headers = {'token': token, 'Authorization': 'Bearer ' + token, 'Accept': 'application/json'}
+    if data is not None:
+        headers['Content-Type'] = 'application/json'
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with _opener.open(req, timeout=timeout) as resp:
+            raw = resp.read(1024 * 1024)
+            code = resp.status
+    except urllib.error.HTTPError as exc:
+        body = b''
+        try:
+            body = exc.read(4096)
+        except Exception:
+            pass
+        reason = short_reason(body)
+        c = exc.code
+        suffix = f' — {reason}' if reason else ''
+        if c in (301, 302, 303, 307, 308):
+            raise ProviderError('endpoint', f'العنوان ده بيحوّل لعنوان تاني (HTTP {c})', c) from None
+        if c in (401, 403):
+            raise ProviderError('auth', f'WaPilot رفض المفتاح أو الاشتراك منتهي (HTTP {c}){suffix}', c) from None
+        if c == 429:
+            raise ProviderError('rate', 'WaPilot طلب تهدئة الإرسال (HTTP 429)', c) from None
+        if c in (404, 405):
+            raise ProviderError('endpoint', f'مسار الإرسال ده مش موجود عند WaPilot (HTTP {c}){suffix}', c) from None
+        if c in (400, 409, 422):
+            raise ProviderError('recipient', f'WaPilot رفض الرسالة (HTTP {c}){suffix}', c) from None
+        if c >= 500:
+            raise ProviderError('network', f'خطأ مؤقت في سيرفر WaPilot (HTTP {c}){suffix}', c) from None
+        raise ProviderError('response', f'رد غير متوقع من WaPilot (HTTP {c}){suffix}', c) from None
+    except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError) as exc:
+        raise ProviderError('network', 'مفيش اتصال بـ WaPilot — راجع الإنترنت') from exc
+    if not raw:
+        return {'http_status': code}
+    try:
+        result = json.loads(raw.decode('utf-8'))
+    except (ValueError, UnicodeDecodeError):
+        return {'http_status': code, 'text': raw[:200].decode('utf-8', 'replace')}
+    if isinstance(result, dict):
+        status = str(result.get('status', '')).lower()
+        if result.get('success') is False or status in ('error', 'failed', 'failure', 'rejected') or \
+                (result.get('error') and result.get('success') is not True):
+            reason = short_reason(raw) or 'بدون تفاصيل'
+            low = reason.lower()
+            if any(w in low for w in ('not connected', 'disconnected', 'logged out', 'not logged', 'session', 'qr')):
+                raise ProviderError('disconnected', f'واتساب مش متصل في WaPilot — {reason}')
+            if any(w in low for w in ('token', 'unauthor', 'subscription', 'expired', 'plan')):
+                raise ProviderError('auth', f'مشكلة في المفتاح أو الاشتراك — {reason}')
+            raise ProviderError('recipient', f'WaPilot رفض الرسالة — {reason}')
+    return result
+
+
+def api(method, path, payload=None):
+    return http_json(method, API_HOST + '/api' + path, payload)
+
+
+def instance_or_fail():
+    with lock:
+        inst = config['instance']
+    if not inst or not INSTANCE_RE.fullmatch(inst):
+        raise ProviderError('auth', 'اختار حساب واتساب (Instance) من «إعدادات الربط» الأول')
+    return inst
+
+
+def list_instances():
+    data = api('GET', '/v2/instances')
+    cand = data
+    for _ in range(2):
+        if isinstance(cand, dict):
+            for key in ('instances', 'data', 'results', 'items'):
+                if key in cand:
+                    cand = cand[key]
+                    break
+    out = []
+    if isinstance(cand, list):
+        for item in cand[:100]:
+            if isinstance(item, dict):
+                name = next((str(item.get(k)) for k in ('instance_uniquename', 'instance_unique_name', 'instance_id',
+                                                       'uniquename', 'id', 'name') if item.get(k)), '')
+                status = next((str(item.get(k)) for k in ('connection_state', 'state', 'status') if item.get(k)), '')
+                phone = next((str(item.get(k)) for k in ('phone', 'phone_number', 'number', 'wa_number') if item.get(k)), '')
+                if name and INSTANCE_RE.fullmatch(name[:100]):
+                    out.append({'id': name[:100], 'status': status[:60], 'phone': phone[:30]})
+    return out
+
+
+CONNECTED_WORDS = ('connected', 'working', 'open', 'ready', 'active', 'online', 'authenticated', 'true')
+
+
+def instance_status():
+    """Returns (connected: bool|None, label). None means 'could not tell'."""
+    inst = instance_or_fail()
+    try:
+        data = api('GET', f'/v2/instances/{urllib.parse.quote(inst)}/status')
+    except ProviderError as exc:
+        if exc.kind in ('endpoint', 'response'):
+            # Fallback: the instances list usually carries the state too.
+            for row in list_instances():
+                if row['id'] == inst:
+                    label = row['status'] or 'unknown'
+                    return (label.lower() in CONNECTED_WORDS) if row['status'] else None, label
+            return None, 'unknown'
+        raise
+    if isinstance(data, dict) and isinstance(data.get('data'), dict):
+        data = data['data']
+    label = ''
+    if isinstance(data, dict):
+        for k in ('connection_state', 'state', 'status', 'connected', 'is_connected'):
+            if k in data and str(data[k]).strip():
+                label = str(data[k])
+                break
+    low = label.strip().lower()
+    if not low:
+        return None, 'unknown'
+    if low in CONNECTED_WORDS:
+        return True, label
+    return False, label
+
+
+def qr_from_payload(obj):
+    if isinstance(obj, str):
+        v = obj.strip()
+        if v.startswith(('data:image/png;base64,', 'data:image/jpeg;base64,', 'data:image/webp;base64,')):
+            return v if len(v) < 900_000 else None
+        if v.startswith('iVBORw0KGgo') and len(v) < 900_000:
+            return 'data:image/png;base64,' + v
+        if 25 <= len(v) <= 4096 and not v.startswith(('http:', 'https:', 'data:')) and qrcode is not None:
+            img = qrcode.make(v, image_factory=SvgPathImage, box_size=6, border=3)
+            buf = io.BytesIO()
+            img.save(buf)
+            return 'data:image/svg+xml;base64,' + base64.b64encode(buf.getvalue()).decode('ascii')
+        return None
+    if isinstance(obj, (list, tuple)):
+        for c in obj:
+            r = qr_from_payload(c)
+            if r:
+                return r
+    if isinstance(obj, dict):
+        for key in ('qr_data_url', 'qr_code', 'qrCode', 'qr', 'base64', 'image', 'qr_text', 'qrText', 'code', 'data', 'result'):
+            if key in obj:
+                r = qr_from_payload(obj[key])
+                if r:
+                    return r
+    return None
+
+
+# ---------------------------------------------------------------- send formats
+# Each format: id -> (host_key, path_suffix, body builder). WaPilot's public v2 send route is
+# POST {host}/api/v2/{instance}/send-message with header "token". The exact field names for
+# media are not public, so the program tests candidates on YOUR number once and remembers
+# the one that really arrived.
+def _host(key):
+    return API_HOST if key == 'api' else LEGACY_HOST
+
+
+TEXT_FORMATS = {
+    'legacy_chat': ('legacy', 'send-message', lambda c, m, t: {'token': t, 'chat_id': c, 'text': m}),
+    'api_chat': ('api', 'send-message', lambda c, m, t: {'chat_id': c, 'text': m}),
+    'api_chat_cus': ('api', 'send-message', lambda c, m, t: {'chat_id': c + '@c.us', 'text': m}),
+    'api_phone': ('api', 'send-message', lambda c, m, t: {'phone': c, 'message': m}),
+    'legacy_chat_cus': ('legacy', 'send-message', lambda c, m, t: {'token': t, 'chat_id': c + '@c.us', 'text': m}),
+}
+TEXT_ORDER = ['api_chat', 'legacy_chat', 'api_chat_cus', 'legacy_chat_cus', 'api_phone']
+TEXT_LABELS = {'api_chat': 'api.wapilot.net — chat_id + text', 'legacy_chat': 'wapilot.net — chat_id + text (طريقة النسخة القديمة)',
+               'api_chat_cus': 'api.wapilot.net — chat_id@c.us', 'legacy_chat_cus': 'wapilot.net — chat_id@c.us',
+               'api_phone': 'api.wapilot.net — phone + message'}
+
+# Media builders receive (chat, caption, media dict, token). media: {kind, src, b64, mime, name}
+MEDIA_SHAPES = [
+    # WaPilot API v2 media route, as used by a working public integration: POST /api/v2/<instance>/send-media
+    ('media_doc', 'send-media', lambda c, m, x: {'chat_id': c, 'media_type': x['kind'], 'media_url': x['src'], 'file_name': x['name'], 'caption': m}),
+    ('media_doc_document', 'send-media', lambda c, m, x: {'chat_id': c, 'media_type': 'document', 'media_url': x['src'], 'file_name': x['name'], 'caption': m}),
+    ('image_url', 'send-image', lambda c, m, x: {'chat_id': c, 'url': x['src'], 'caption': m}),
+    ('image_field', 'send-image', lambda c, m, x: {'chat_id': c, 'image': x['src'], 'caption': m}),
+    ('media_url', 'send-media', lambda c, m, x: {'chat_id': c, 'media_url': x['src'], 'caption': m, 'media_type': x['kind']}),
+    ('media_url_type', 'send-media', lambda c, m, x: {'chat_id': c, 'url': x['src'], 'caption': m, 'type': x['kind']}),
+    ('file_url', 'send-file', lambda c, m, x: {'chat_id': c, 'url': x['src'], 'caption': m, 'file_name': x['name']}),
+    ('video_url', 'send-video', lambda c, m, x: {'chat_id': c, 'url': x['src'], 'caption': m}),
+    ('image_media_url', 'send-image', lambda c, m, x: {'chat_id': c, 'media_url': x['src'], 'caption': m}),
+    ('file_media_url', 'send-file', lambda c, m, x: {'chat_id': c, 'media_url': x['src'], 'caption': m, 'file_name': x['name']}),
+    ('media_file', 'send-media', lambda c, m, x: {'chat_id': c, 'file': x['src'], 'caption': m, 'type': x['kind']}),
+    ('image_b64', 'send-image', lambda c, m, x: {'chat_id': c, 'image': x['b64'], 'mimetype': x['mime'], 'caption': m}),
+]
+
+
+def media_formats_for(kind_host_first):
+    out = []
+    for host in kind_host_first:
+        for sid, path, fn in MEDIA_SHAPES:
+            out.append(f'{host}:{sid}')
+    return out
+
+
+def media_format(fid):
+    try:
+        host, sid = fid.split(':', 1)
+    except ValueError:
+        return None
+    for s, path, fn in MEDIA_SHAPES:
+        if s == sid and host in ('api', 'legacy'):
+            return host, path, fn
+    return None
+
+
+def media_label(fid):
+    f = media_format(fid)
+    if not f:
+        return fid
+    host, path, fn = f
+    sample = fn('PHONE', 'TEXT', {'src': 'URL', 'b64': 'BASE64', 'mime': 'MIME', 'name': 'NAME', 'kind': 'image'})
+    return f"{'api.wapilot.net' if host == 'api' else 'wapilot.net'}/{path} — " + ', '.join(sample.keys())
+
+
+def migrate_media_format():
+    """Older saved image methods that went through send-message delivered the words without the
+    picture; forget them so the operator detects again (once)."""
+    with lock:
+        mf = config.get('media_format') or ''
+        if mf and mf != 'custom' and (mf.endswith((':message_media', ':message_media_file')) or not media_format(mf)):
+            config['media_format'] = ''
+            config['media_text_separate'] = False
+            save_config()
+
+
+migrate_media_format()
+
+
+def chat_for(phone):
+    """Recipient in the same shape as the confirmed text format."""
+    with lock:
+        tf = config.get('text_format') or ''
+    return phone + '@c.us' if tf.endswith('_cus') else phone
+
+
+def media_src(att):
+    """Everything WaPilot may want for an attachment."""
+    if att.get('url'):
+        return {'kind': att['type'], 'src': att['url'], 'b64': att.get('base64') or att['url'], 'mime': att.get('mime') or '',
+                'name': att.get('name') or 'file'}
+    data_url = f"data:{att['mime']};base64,{att['base64']}"
+    return {'kind': att['type'], 'src': data_url, 'b64': att['base64'], 'mime': att['mime'], 'name': att.get('name') or 'file'}
+
+
+def substitute(value, variables, pattern):
+    if isinstance(value, dict):
+        return {k: substitute(v, variables, pattern) for k, v in value.items()}
+    if isinstance(value, list):
+        return [substitute(v, variables, pattern) for v in value]
+    if isinstance(value, str):
+        return pattern.sub(lambda m: variables[m.group()[1:-1]], value)
+    return value
+
+
+def send_custom(path, template, variables):
+    if not path.startswith('/'):
+        path = '/' + path
+    if '://' in path or '..' in path or not re.fullmatch(r'/[A-Za-z0-9_/{}.-]{1,200}', path):
+        raise ProviderError('endpoint', 'المسار المخصص لازم يكون مسار نسبي زي /v2/{instance_id}/send-message')
+    try:
+        body = json.loads(template)
+    except ValueError:
+        raise ProviderError('endpoint', 'قالب JSON المخصص فيه خطأ') from None
+    pattern = re.compile('|'.join(re.escape('{' + k + '}') for k in variables))
+    path = path.replace('{instance_id}', urllib.parse.quote(variables['instance_id']))
+    return api('POST', path, substitute(body, variables, pattern))
+
+
+def send_text(phone, message, fmt=None):
+    inst = instance_or_fail()
+    with lock:
+        token = config['token']
+        fmt = fmt or config.get('text_format') or 'legacy_chat'
+        cpath, ctmpl = config.get('custom_text_path'), config.get('custom_text_template')
+    if fmt == 'custom':
+        return send_custom(cpath, ctmpl, {'instance_id': inst, 'phone': phone, 'message': message})
+    host, suffix, fn = TEXT_FORMATS.get(fmt, TEXT_FORMATS['legacy_chat'])
+    chat = phone
+    url = f'{_host(host)}/api/v2/{urllib.parse.quote(inst)}/{suffix}'
+    return http_json('POST', url, fn(chat, message, token))
+
+
+def send_media(phone, message, att, fmt=None):
+    inst = instance_or_fail()
+    with lock:
+        token = config['token']
+        fmt = fmt or config.get('media_format') or ''
+        cpath, ctmpl = config.get('custom_media_path'), config.get('custom_media_template')
+    x = media_src(att)
+    if fmt == 'custom':
+        variables = {'instance_id': inst, 'phone': phone, 'message': message, 'media_url': x['src'],
+                     'media_type': x['kind'], 'media_base64': x['b64'], 'media_data_url': x['src'],
+                     'media_mime': x['mime'], 'media_name': x['name']}
+        return send_custom(cpath, ctmpl, variables)
+    f = media_format(fmt)
+    if not f:
+        raise ProviderError('endpoint', 'لسه ما اتحددتش طريقة إرسال الصور. من «إعدادات الربط» اضغط «اكتشاف طريقة إرسال الصورة».')
+    host, suffix, fn = f
+    body = fn(chat_for(phone), message, x)
+    if host == 'legacy':
+        body = dict(body, token=token)
+    url = f'{_host(host)}/api/v2/{urllib.parse.quote(inst)}/{suffix}'
+    return http_json('POST', url, body, timeout=90)
+
+
+def deliver(phone, message, att=None):
+    if att:
+        with lock:
+            separate = bool(config.get('media_text_separate'))
+        result = send_media(phone, message, att)
+        if separate and message.strip():
+            time.sleep(random.uniform(2, 4))
+            send_text(phone, message)
+        return result
+    return send_text(phone, message)
+
+
+
+# ---------------------------------------------------------------- numbers from WhatsApp chats
+CHAT_PATHS = ['/{inst}/chats', '/{inst}/contacts', '/instances/{inst}/chats', '/instances/{inst}/contacts',
+              '/{inst}/get-chats', '/{inst}/get-contacts']
+NAME_KEYS = ('name', 'pushname', 'pushName', 'notify', 'verifiedName', 'formattedName', 'contact_name', 'title', 'short')
+ID_KEYS = ('id', 'jid', 'chat_id', 'chatId', 'remoteJid', 'number', 'phone', 'wa_id', 'user', '_serialized', 'contact')
+BARE_OK = ('number', 'phone', 'wa_id', 'user')
+
+
+def _jid_phone(value, key):
+    """'2010...@c.us' / '...@s.whatsapp.net' -> digits; bare digits only for phone-like keys."""
+    if not isinstance(value, str):
+        return None, ''
+    v = value.strip()
+    low = v.lower()
+    for tag, kind in (('@g.us', 'group'), ('@broadcast', 'other'), ('@newsletter', 'other'), ('@lid', 'lid')):
+        if low.endswith(tag):
+            return None, kind
+    m = re.fullmatch(r'\+?(\d{8,15})@(?:c\.us|s\.whatsapp\.net)', v)
+    if m:
+        return m.group(1), 'ok'
+    if key in BARE_OK:
+        m = re.fullmatch(r'\+?(\d{8,15})', re.sub(r'[\s\-()]', '', v))
+        if m:
+            return m.group(1), 'ok'
+    return None, ''
+
+
+def extract_chat_numbers(obj):
+    found, stats = {}, {'group': 0, 'lid': 0, 'other': 0}
+
+    def walk(node, depth=0):
+        if depth > 12:
+            return
+        if isinstance(node, dict):
+            name = next((str(node[k]).strip() for k in NAME_KEYS if isinstance(node.get(k), str) and node[k].strip()), '')
+            for k in ID_KEYS:
+                val = node.get(k)
+                if isinstance(val, dict):
+                    val = val.get('_serialized') or val.get('user') and (str(val.get('user')) + '@' + str(val.get('server') or 'c.us'))
+                phone, kind = _jid_phone(val, k)
+                if phone:
+                    if phone not in found or (name and not found[phone]):
+                        found[phone] = name[:80]
+                    break
+                if kind in stats:
+                    stats[kind] += 1
+                    break
+            for v in node.values():
+                if isinstance(v, (dict, list)):
+                    walk(v, depth + 1)
+        elif isinstance(node, list):
+            for v in node[:200000]:
+                walk(v, depth + 1)
+    walk(obj)
+    return found, stats
+
+
+def _next_page(data, page):
+    if isinstance(data, dict):
+        for holder in (data, data.get('meta') if isinstance(data.get('meta'), dict) else None,
+                       data.get('pagination') if isinstance(data.get('pagination'), dict) else None):
+            if not holder:
+                continue
+            last = holder.get('last_page') or holder.get('total_pages') or holder.get('pages')
+            if isinstance(last, int) and page < last:
+                return page + 1
+            if holder.get('next_page_url') or holder.get('has_more') is True:
+                return page + 1
+    return None
+
+
+def pull_whatsapp_numbers():
+    inst = instance_or_fail()
+    with lock:
+        remembered = config.get('chats_path') or ''
+    own = ''
+    try:
+        own = next((r['phone'] for r in list_instances() if r['id'] == inst), '')
+    except ProviderError:
+        pass
+    own = re.sub(r'\D', '', own or '')
+    order = []
+    if remembered:
+        order.append(remembered)
+    for host in ('api', 'legacy'):
+        for path in CHAT_PATHS:
+            key = host + ':' + path
+            if key not in order:
+                order.append(key)
+    tried = []
+    for key in order:
+        host, path = key.split(':', 1)
+        base = f"{_host(host)}/api/v2" + path.replace('{inst}', urllib.parse.quote(inst))
+        found, stats, page, pages = {}, {'group': 0, 'lid': 0, 'other': 0}, 1, 0
+        try:
+            while True:
+                data = http_json('GET', base + (f'?page={page}' if page > 1 else ''), timeout=60)
+                f, st = extract_chat_numbers(data)
+                pages += 1
+                for ph, nm in f.items():
+                    if ph not in found or (nm and not found[ph]):
+                        found[ph] = nm
+                for k in stats:
+                    stats[k] += st[k]
+                nxt = _next_page(data, page)
+                if not nxt or pages >= 300:
+                    break
+                page = nxt
+        except ProviderError as exc:
+            if exc.kind in ('auth', 'network', 'rate', 'disconnected'):
+                raise
+            tried.append(f'{path}: {exc}')
+            continue
+        if own:
+            found.pop(own, None)
+        if not found and not stats['lid']:
+            tried.append(f'{path}: رجع رد مفيهوش أرقام')
+            continue
+        with lock:
+            config['chats_path'] = key
+            save_config()
+        return {'source': ('api.wapilot.net' if host == 'api' else 'wapilot.net') + path.replace('{inst}', inst),
+                'numbers': [{'phone': ph, 'name': nm} for ph, nm in found.items()], 'pages': pages, **stats}
+    raise ProviderError('endpoint', 'WaPilot ما وفّرش قائمة الشاتات من الـAPI لحسابك. استخدم «استخرج أرقام من ملف» بدلها. التفاصيل: '
+                        + ' | '.join(tried[:4]))
+
+
+# ---------------------------------------------------------------- attachments
+def read_attachment(value):
+    if not value:
+        return None
+    if not isinstance(value, dict) or value.get('type') not in ('image', 'video'):
+        raise ValueError('المرفق لازم يكون صورة أو فيديو')
+    kind = value['type']
+    if value.get('base64'):
+        enc, mime = value['base64'], str(value.get('mime') or '')
+        if not re.fullmatch(kind + r'/[a-zA-Z0-9.+-]{1,80}', mime):
+            raise ValueError('نوع الملف غير مدعوم')
+        if not isinstance(enc, str) or len(enc) > ((MAX_MEDIA + 2) // 3) * 4 + 8:
+            raise ValueError('أقصى حجم للملف 16 ميجابايت')
+        try:
+            base64.b64decode(enc, validate=True)
+        except (binascii.Error, ValueError):
+            raise ValueError('تعذّرت قراءة الملف') from None
+        return {'type': kind, 'base64': enc, 'mime': mime, 'name': re.sub(r'[^\w.\- ]', '', str(value.get('name') or 'file'))[:120] or 'file'}
+    url = value.get('url')
+    if not isinstance(url, str) or len(url) > 4096 or re.search(r'\s|[\x00-\x1f\x7f]', url):
+        raise ValueError('اكتب رابط HTTPS مباشر للصورة/الفيديو')
+    p = urllib.parse.urlsplit(url)
+    if p.scheme != 'https' or not p.hostname or p.username or p.password:
+        raise ValueError('اكتب رابط HTTPS مباشر للصورة/الفيديو')
+    name = os.path.basename(p.path) or 'file'
+    return {'type': kind, 'url': url, 'name': name[:120], 'mime': ''}
+
+
+def _multipart(fields, file_field, filename, mime, data):
+    boundary = '----cm' + secrets.token_hex(12)
+    out = io.BytesIO()
+    for k, v in fields.items():
+        out.write(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+    safe = re.sub(r'[^A-Za-z0-9._-]', '_', filename) or 'file'
+    out.write(f'--{boundary}\r\nContent-Disposition: form-data; name="{file_field}"; filename="{safe}"\r\n'
+              f'Content-Type: {mime}\r\n\r\n'.encode())
+    out.write(data)
+    out.write(f'\r\n--{boundary}--\r\n'.encode())
+    return out.getvalue(), 'multipart/form-data; boundary=' + boundary
+
+
+def host_attachment(att):
+    """Give a local file a public https link (once per file, remembered), because WaPilot downloads
+    media from a link. Returns the attachment with 'url' added; keeps the original data too."""
+    if not att or att.get('url'):
+        return att
+    raw = base64.b64decode(att['base64'])
+    key = hashlib.sha256(raw).hexdigest()
+    with lock:
+        known = read_json(HOSTED_FILE, {})
+    if isinstance(known.get(key), str) and known[key].startswith('https://'):
+        return dict(att, url=known[key])
+    ext = {'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif',
+           'video/mp4': '.mp4', 'video/3gpp': '.3gp', 'video/quicktime': '.mov'}.get(att['mime'], '')
+    name = att.get('name') or 'offer'
+    if ext and not name.lower().endswith(ext):
+        name = re.sub(r'\.[A-Za-z0-9]{1,5}$', '', name) + ext
+    errors = []
+    for host in UPLOAD_HOSTS:
+        fields = {'reqtype': 'fileupload'}
+        if 'litterbox' in host:
+            fields['time'] = '72h'
+        body, ctype = _multipart(fields, 'fileToUpload', name, att['mime'], raw)
+        req = urllib.request.Request(host, data=body, method='POST',
+                                     headers={'Content-Type': ctype, 'User-Agent': 'CampaignManager/3'})
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                link = r.read(2048).decode('utf-8', 'replace').strip()
+        except Exception as exc:
+            errors.append(f'{urllib.parse.urlsplit(host).hostname}: {exc.__class__.__name__}')
+            continue
+        if re.fullmatch(r'https://[^\s<>"]{8,400}', link):
+            if 'litterbox' not in host:  # permanent links are remembered; temporary ones are not
+                with lock:
+                    known = read_json(HOSTED_FILE, {})
+                    known[key] = link
+                    write_json(HOSTED_FILE, known)
+            return dict(att, url=link)
+        errors.append(f'{urllib.parse.urlsplit(host).hostname}: رد غير متوقع')
+    raise ValueError('ما قدرناش نرفع الصورة علشان نعملها رابط يقدر WaPilot يفتحه (' + '، '.join(errors) +
+                     '). جرّب تاني، أو ارفع الصورة على أي موقع وحط «رابط مباشر» في خانة الرابط بدل الملف.')
+
+
+def needs_link(fmt):
+    """Does this send format carry the media as a link (true for every format except raw base64)?"""
+    if not fmt:
+        return True
+    if fmt == 'custom':
+        with lock:
+            t = config.get('custom_media_template') or ''
+        return '{media_url}' in t
+    return not fmt.endswith(':image_b64')
+
+
+def save_job_media(jid, att):
+    if not att:
+        return
+    write_json(MEDIA_DIR / f'{jid}.json', att)
+
+
+def load_job_media(jid):
+    return read_json(MEDIA_DIR / f'{jid}.json', None)
+
+
+# ---------------------------------------------------------------- campaign jobs
+PUBLIC_JOB_KEYS = ('id', 'name', 'status', 'total', 'processed', 'accepted', 'failed', 'last_error',
+                   'pause_reason', 'created', 'has_media', 'pacing', 'auto', 'skipped')
+LIVE_STATES = ('running', 'sending', 'waiting', 'resting', 'cooldown', 'daily_wait', 'night_wait')
+
+
+def job_file(jid):
+    return JOBS_DIR / f'{jid}.json'
+
+
+def persist(job):
+    snapshot = {k: v for k, v in job.items() if not k.startswith('_')}
+    write_json(job_file(job['id']), snapshot)
+
+
+def load_jobs():
+    for path in sorted(JOBS_DIR.glob('*.json')):
+        j = read_json(path, None)
+        if not isinstance(j, dict) or not re.fullmatch(r'[a-f0-9]{32}', str(j.get('id', ''))):
+            continue
+        if j.get('status') in LIVE_STATES:
+            j['_was_live'] = True
+            j['status'] = 'paused'
+            j['pause_reason'] = 'البرنامج اتقفل أثناء الإرسال. اضغط «استكمال» علشان يكمّل من مكان ما وقف.'
+        j['cancel'] = False
+        j['next_send_at'] = None
+        jobs[j['id']] = j
+
+
+def pause(job, reason, error=''):
+    job['status'] = 'paused'
+    job['pause_reason'] = reason
+    if error:
+        job['last_error'] = error
+    job['next_send_at'] = None
+
+
+def wait_until(job, seconds, status):
+    """Cancel-aware wait. Returns False if stopped/paused meanwhile."""
+    with lock:
+        job['status'] = status
+        job['next_send_at'] = time.time() + seconds
+        persist(job)
+    while True:
+        with lock:
+            if job['cancel']:
+                return False
+            remaining = job['next_send_at'] - time.time()
+        if remaining <= 0:
+            return True
+        time.sleep(min(0.25, remaining))
+
+
+def seconds_until_tomorrow_morning(hour=10):
+    now = dt.datetime.now()
+    nxt = (now + dt.timedelta(days=1)).replace(hour=hour, minute=0, second=0, microsecond=0)
+    return max(60, int((nxt - now).total_seconds()))
+
+
+def seconds_until_window(start_hour, end_hour, now=None):
+    """0 if now is inside the daily sending hours, else seconds until they start again."""
+    now = now or dt.datetime.now()
+    if start_hour <= now.hour < end_hour:
+        return 0
+    nxt = now.replace(hour=start_hour, minute=0, second=0, microsecond=0)
+    if now.hour >= end_hour:
+        nxt += dt.timedelta(days=1)
+    return max(30, int((nxt - now).total_seconds()))
+
+
+def keep_awake(on):
+    """Windows: stop the laptop from sleeping while a campaign is running (screen may still turn off)."""
+    if sys.platform != 'win32':
+        return
+    try:
+        import ctypes
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+        ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if on else 0))
+    except Exception:
+        pass
+
+
+def render_message(template, name):
+    return template.replace('{name}', name or 'عميلنا العزيز')
+
+
+def work(jid):
+    global active_job
+    att = load_job_media(jid)
+    since_status = 0
+    cooldowns = 0
+    keep_awake(True)
+    try:
+        while True:
+            with lock:
+                job = jobs.get(jid)
+                if not job:
+                    return
+                if job['cancel']:
+                    if job['status'] not in ('stopped', 'paused'):
+                        job['status'] = 'stopped'
+                    persist(job)
+                    return
+                if job['processed'] >= job['total']:
+                    job['status'] = 'finished'
+                    job['next_send_at'] = None
+                    persist(job)
+                    return
+                pacing = job['pacing']
+                i = job['processed']
+                rec = job['recipients'][i]
+                message = render_message(job['message'], rec.get('name'))
+            keep_awake(True)
+            # Auto-send respects daily sending hours (no messages at night).
+            if job.get('auto'):
+                gap = seconds_until_window(pacing['start_hour'], pacing['end_hour'])
+                if gap:
+                    wait_until(job, gap, 'night_wait')
+                    continue
+            # Daily cap: wait until tomorrow morning (keeps running if the program stays open).
+            if sent_today() >= pacing['daily_limit']:
+                wait_until(job, seconds_until_tomorrow_morning(pacing.get('start_hour', 0)), 'daily_wait')
+                continue
+            # Check WhatsApp connection every N messages so we never keep hitting a dead session.
+            if since_status >= pacing['status_every']:
+                since_status = 0
+                try:
+                    connected, label = instance_status()
+                    if connected is False:
+                        with lock:
+                            pause(job, f'واتساب مش متصل في WaPilot (الحالة: {label}). اربطه بالـQR من «إعدادات الربط» ثم اضغط «استكمال».')
+                            persist(job)
+                        return
+                except ProviderError:
+                    pass
+            with lock:
+                job['status'] = 'sending'
+                job['next_send_at'] = None
+            try:
+                result = deliver(rec['phone'], message, att)
+                ok, err = True, ''
+            except ProviderError as exc:
+                ok, err, kind = False, str(exc), exc.kind
+            except Exception as exc:  # pragma: no cover
+                ok, err, kind = False, f'خطأ داخلي: {exc}', 'response'
+            with lock:
+                stamp = int(time.time() * 1000)
+                if ok:
+                    ref = ''
+                    if isinstance(result, dict):
+                        inner = result.get('data') if isinstance(result.get('data'), dict) else {}
+                        ref = str(result.get('id') or result.get('message_id') or inner.get('id') or '')[:80]
+                    job['results'].append({'i': i, 'phone': rec['phone'], 'ok': True, 'at': stamp, 'ref': ref})
+                    job['accepted'] += 1
+                    job['processed'] += 1
+                    job['consecutive_fail'] = 0
+                    job['last_error'] = ''
+                    since_status += 1
+                    cooldowns = 0
+                    count_sent()
+                elif kind == 'recipient':
+                    job['results'].append({'i': i, 'phone': rec['phone'], 'ok': False, 'at': stamp, 'error': err})
+                    job['failed'] += 1
+                    job['processed'] += 1
+                    job['consecutive_fail'] = job.get('consecutive_fail', 0) + 1
+                    job['last_error'] = err
+                    since_status = pacing['status_every']  # force a connection check next round
+                    if job['consecutive_fail'] >= 3:
+                        pause(job, '3 رسائل ورا بعض اترفضت. ممكن الأرقام مش عليها واتساب أو الحساب فيه مشكلة. راجع آخر خطأ ثم اضغط «استكمال».', err)
+                        persist(job)
+                        return
+                elif kind == 'rate' and cooldowns < 2:
+                    cooldowns += 1
+                    job['last_error'] = err
+                else:
+                    reasons = {
+                        'auth': 'المفتاح أو الاشتراك فيه مشكلة. صلّحه من «إعدادات الربط» ثم اضغط «استكمال».',
+                        'endpoint': 'طريقة الإرسال مش مضبوطة. من «إعدادات الربط» اعمل «اكتشاف طريقة الإرسال» ثم اضغط «استكمال».',
+                        'disconnected': 'واتساب اتفصل من WaPilot. اربطه بالـQR ثم اضغط «استكمال».',
+                        'network': 'النت فصل أو WaPilot مش بيرد. اتأكد من النت ثم اضغط «استكمال».',
+                        'rate': 'WaPilot طلب يوقف الإرسال شوية أكتر من مرة. استنى ساعة ثم اضغط «استكمال».',
+                    }
+                    pause(job, reasons.get(kind, 'حصل خطأ غير متوقع. راجع آخر خطأ ثم اضغط «استكمال».'), err)
+                    persist(job)
+                    return
+                persist(job)
+                done = job['processed'] >= job['total']
+                sent_count = job['accepted']
+            if done:
+                continue
+            if not ok and kind == 'rate':
+                if not wait_until(job, 15 * 60, 'cooldown'):
+                    continue
+                continue
+            # Long rest every N accepted messages, otherwise a random gap.
+            if ok and pacing['break_every'] and sent_count % pacing['break_every'] == 0:
+                if not wait_until(job, pacing['break_minutes'] * MINUTE, 'resting'):
+                    continue
+            else:
+                gap = random.uniform(pacing['min_delay'], pacing['max_delay'])
+                if not wait_until(job, gap, 'waiting'):
+                    continue
+    finally:
+        keep_awake(False)
+        with lock:
+            job = jobs.get(jid)
+            if job:
+                job['next_send_at'] = None
+                persist(job)
+            if active_job == jid:
+                active_job = None
+
+
+def start_worker(jid):
+    global active_job
+    active_job = jid
+    t = threading.Thread(target=work, args=(jid,), daemon=True)
+    jobs[jid]['_thread'] = t
+    t.start()
+
+
+def public_job(job, since=0):
+    out = {k: job.get(k) for k in PUBLIC_JOB_KEYS}
+    out['remaining'] = max(0, job['total'] - job['processed'])
+    out['percent'] = round(job['processed'] * 100 / max(1, job['total']))
+    nxt = job.get('next_send_at')
+    out['seconds_to_next'] = max(0, int(nxt - time.time() + 0.999)) if nxt else 0
+    since = max(0, min(int(since), len(job['results'])))
+    out['results'] = job['results'][since:since + 500]
+    out['results_total'] = len(job['results'])
+    out['sent_today'] = sent_today()
+    if job.get('auto'):
+        size = max(1, int(job['pacing'].get('break_every') or 20))
+        out['batch_size'] = size
+        out['batch_no'] = min(job['accepted'] // size + 1, max(1, -(-job['total'] // size)))
+        out['batch_total'] = max(1, -(-job['total'] // size))
+        out['in_batch'] = job['accepted'] % size
+    return out
+
+
+def already_sent_phones():
+    """Every number that got a message accepted in any previous campaign."""
+    out = set()
+    with lock:
+        for j in jobs.values():
+            for r in j.get('results', []):
+                if r.get('ok'):
+                    out.add(r.get('phone'))
+    return out
+
+
+# ---------------------------------------------------------------- store (numbers + campaigns)
+def load_store():
+    s = read_json(STORE_FILE, {})
+    if not isinstance(s, dict):
+        s = {}
+    return {'contacts': s.get('contacts') if isinstance(s.get('contacts'), list) else [],
+            'campaigns': s.get('campaigns') if isinstance(s.get('campaigns'), list) else [],
+            'updated': int(s.get('updated') or 0)}
+
+
+def save_store(body):
+    contacts = body.get('contacts')
+    campaigns = body.get('campaigns')
+    if not isinstance(contacts, list) or not isinstance(campaigns, list) or len(contacts) > 500000:
+        raise ValueError('بيانات الحفظ غير صالحة')
+    clean = []
+    for r in contacts:
+        if isinstance(r, dict) and isinstance(r.get('phone'), str) and re.fullmatch(r'\d{9,15}', r['phone']):
+            clean.append(r)
+    stamp = int(time.time() * 1000)
+    with lock:
+        if STORE_FILE.exists():
+            # Keep one rolling backup of the previous save.
+            try:
+                os.replace(STORE_FILE, DATA / 'store_backup.json')
+            except OSError:
+                pass
+        write_json(STORE_FILE, {'contacts': clean, 'campaigns': campaigns[:2000], 'updated': stamp})
+    return stamp
+
+
+# ---------------------------------------------------------------- HTTP handler
+class Handler(BaseHTTPRequestHandler):
+    server_version = 'CampaignManager/3'
+    protocol_version = 'HTTP/1.1'
+
+    def log_message(self, fmt, *args):
+        if sys.stderr is None or self.path.startswith('/bridge'):
+            return
+        try:
+            super().log_message(fmt, *args)
+        except Exception:
+            pass
+
+    # ---- security: same-origin page, or the generated Campaign_Manager.html (file://) with the key
+    def origin_kind(self):
+        origin = self.headers.get('Origin', '')
+        port = self.server.server_port
+        if origin in ('', f'http://127.0.0.1:{port}', f'http://localhost:{port}'):
+            return 'same'
+        if origin in ('null', 'file://'):
+            return 'file'
+        return 'bad'
+
+    def cors(self):
+        if self.origin_kind() == 'file':
+            self.send_header('Access-Control-Allow-Origin', self.headers.get('Origin', 'null'))
+            self.send_header('Vary', 'Origin')
+
+    def authorized(self):
+        kind = self.origin_kind()
+        if kind == 'bad':
+            return False
+        if self.headers.get('X-CM-Request') != 'v3':
+            return False
+        if kind == 'file':
+            return secrets.compare_digest(self.headers.get('X-CM-Key', ''), ACCESS_KEY)
+        site = self.headers.get('Sec-Fetch-Site', '')
+        return site in ('', 'same-origin', 'none')
+
+    def respond(self, code, obj):
+        blob = json.dumps(obj, ensure_ascii=False).encode('utf-8')
+        self.send_response(code)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(blob)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.cors()
+        self.end_headers()
+        self.wfile.write(blob)
+
+    def fail(self, exc, code=400):
+        self.respond(code, {'error': str(exc), 'kind': getattr(exc, 'kind', '')})
+
+    def do_OPTIONS(self):
+        if self.origin_kind() != 'file':
+            self.send_response(403)
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
+        self.send_response(204)
+        self.send_header('Access-Control-Allow-Origin', self.headers.get('Origin', 'null'))
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-CM-Request, X-CM-Key')
+        self.send_header('Access-Control-Allow-Private-Network', 'true')
+        self.send_header('Access-Control-Max-Age', '600')
+        self.send_header('Content-Length', '0')
+        self.end_headers()
+
+    def body(self):
+        if self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
+            raise ValueError('محتوى JSON فقط')
+        n = int(self.headers.get('Content-Length') or '0')
+        if n <= 0 or n > 80 * 1024 * 1024:
+            raise ValueError('حجم الطلب غير مدعوم')
+        obj = json.loads(self.rfile.read(n).decode('utf-8'))
+        if not isinstance(obj, dict):
+            raise ValueError('JSON Object مطلوب')
+        return obj
+
+    def do_GET(self):
+        parts = urllib.parse.urlsplit(self.path)
+        path = parts.path
+        if path in ('/', '/index.html', '/attachments', '/attachments/'):
+            return self.serve_page()
+        if path == '/bridge/ping':
+            # Harmless: lets the launcher detect an already-running copy.
+            return self.respond(200, {'app': 'campaign-manager', 'version': VERSION})
+        if not self.authorized():
+            return self.respond(403, {'error': 'طلب غير مصرح به'})
+        q = urllib.parse.parse_qs(parts.query)
+        try:
+            if path == '/bridge/health':
+                return self.respond(200, self.health())
+            if path == '/bridge/store':
+                return self.respond(200, load_store())
+            if path == '/bridge/instances':
+                return self.respond(200, {'instances': list_instances()})
+            if path == '/bridge/status':
+                connected, label = instance_status()
+                return self.respond(200, {'connected': connected, 'status': label})
+            if path == '/bridge/qr':
+                inst = instance_or_fail()
+                qr = qr_from_payload(api('GET', f'/v2/instances/{urllib.parse.quote(inst)}/qr-code'))
+                if not qr:
+                    raise ProviderError('response', 'WaPilot ما رجّعش QR. لو الحساب متصل أصلًا مش محتاج QR. أو افتح صفحة الحساب في WaPilot.')
+                return self.respond(200, {'image': qr})
+            if path == '/bridge/job':
+                with lock:
+                    job = jobs.get(q.get('id', [''])[0])
+                    if not job:
+                        return self.respond(404, {'error': 'الحملة مش موجودة'})
+                    return self.respond(200, public_job(job, q.get('since', ['0'])[0] or 0))
+            if path == '/bridge/wa-numbers':
+                return self.respond(200, pull_whatsapp_numbers())
+            if path == '/bridge/jobs':
+                with lock:
+                    rows = sorted(jobs.values(), key=lambda j: j.get('created', 0), reverse=True)[:30]
+                    return self.respond(200, {'jobs': [public_job(j, 10 ** 9) for j in rows], 'active': active_job})
+        except ProviderError as exc:
+            return self.fail(exc)
+        except Exception as exc:
+            return self.fail(exc)
+        return self.respond(404, {'error': 'Not Found'})
+
+    def serve_page(self):
+        if not TEMPLATE.exists():
+            return self.respond(404, {'error': 'app_template.html مش موجود جنب server.py'})
+        data = TEMPLATE.read_bytes()
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(data)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Content-Security-Policy', "frame-ancestors 'none'")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def health(self):
+        with lock:
+            c = config
+            return {'version': VERSION, 'configured': bool(c['token']), 'instance': c['instance'],
+                    'token_hint': ('••••••' + c['token'][-4:]) if c['token'] else '',
+                    'text_format': c.get('text_format') or '', 'text_label': TEXT_LABELS.get(c.get('text_format') or '', 'custom' if c.get('text_format') == 'custom' else ''),
+                    'media_format': c.get('media_format') or '', 'media_text_separate': bool(c.get('media_text_separate')), 'media_label': media_label(c.get('media_format')) if c.get('media_format') not in ('', 'custom') else c.get('media_format') or '',
+                    'pacing': c['pacing'], 'sent_today': sent_today(), 'active_job': active_job,
+                    'custom_text_path': c.get('custom_text_path', ''), 'custom_text_template': c.get('custom_text_template', ''),
+                    'custom_media_path': c.get('custom_media_path', ''), 'custom_media_template': c.get('custom_media_template', '')}
+
+    def do_POST(self):
+        global active_job
+        if not self.authorized():
+            return self.respond(403, {'error': 'طلب غير مصرح به'})
+        path = urllib.parse.urlsplit(self.path).path
+        try:
+            b = self.body()
+            if path == '/bridge/store':
+                return self.respond(200, {'ok': True, 'updated': save_store(b)})
+            if path == '/bridge/setup':
+                token = str(b.get('token') or '').strip()
+                if token:
+                    if not 12 <= len(token) <= 4096:
+                        raise ValueError('المفتاح شكله غلط (قصير جدًا أو طويل جدًا)')
+                    old_token = config['token']
+                    with lock:
+                        config['token'] = token
+                    try:
+                        rows = list_instances()
+                    except ProviderError:
+                        with lock:
+                            config['token'] = old_token  # keep the working key if the new one is wrong
+                        raise
+                else:
+                    rows = list_instances()
+                if b.get('reset_instance'):
+                    with lock:
+                        config['instance'] = ''
+                    if len(rows) > 1:
+                        save_config()
+                        return self.respond(200, {'instance': '', 'instances': rows})
+                chosen = str(b.get('instance') or '').strip()
+                with lock:
+                    if chosen:
+                        if chosen not in [r['id'] for r in rows]:
+                            raise ValueError('الحساب ده مش موجود في WaPilot')
+                        config['instance'] = chosen
+                    elif len(rows) == 1:
+                        config['instance'] = rows[0]['id']
+                    elif config['instance'] not in [r['id'] for r in rows]:
+                        config['instance'] = ''
+                    save_config()
+                    return self.respond(200, {'instance': config['instance'], 'instances': rows})
+            if path == '/bridge/unlink':
+                with lock:
+                    if active_job:
+                        raise ValueError('أوقف الحملة الشغالة الأول')
+                    config['token'] = config['instance'] = ''
+                    save_config()
+                return self.respond(200, {'ok': True})
+            if path == '/bridge/pacing':
+                with lock:
+                    config['pacing'] = clean_pacing(b)
+                    save_config()
+                    return self.respond(200, {'pacing': config['pacing']})
+            if path == '/bridge/custom':
+                with lock:
+                    if active_job:
+                        raise ValueError('أوقف الحملة قبل تغيير الإعدادات')
+                    for k in ('custom_text_path', 'custom_text_template', 'custom_media_path', 'custom_media_template'):
+                        v = str(b.get(k) or '').strip()
+                        if k.endswith('template') and v:
+                            json.loads(v)
+                        config[k] = v[:15000]
+                    if b.get('use_text') and config['custom_text_path'] and config['custom_text_template']:
+                        config['text_format'] = 'custom'
+                    if b.get('use_media') and config['custom_media_path'] and config['custom_media_template']:
+                        config['media_format'] = 'custom'
+                    save_config()
+                return self.respond(200, {'ok': True})
+            if path == '/bridge/detect':
+                return self.respond(200, self.detect(b))
+            if path == '/bridge/confirm-format':
+                kind, fid = b.get('kind'), str(b.get('id') or '')
+                with lock:
+                    if kind == 'text' and fid in TEXT_FORMATS:
+                        config['text_format'] = fid
+                    elif kind == 'media' and media_format(fid):
+                        config['media_format'] = fid
+                        config['media_text_separate'] = b.get('text_separate') is True
+                    else:
+                        raise ValueError('صيغة غير معروفة')
+                    save_config()
+                return self.respond(200, {'ok': True})
+            if path == '/bridge/forget-format':
+                with lock:
+                    config['text_format' if b.get('kind') == 'text' else 'media_format'] = ''
+                    if b.get('kind') != 'text':
+                        config['media_text_separate'] = False
+                    save_config()
+                return self.respond(200, {'ok': True})
+            if path == '/bridge/test':
+                phone = re.sub(r'\D', '', str(b.get('phone', '')))
+                if not PHONE_RE.fullmatch(phone):
+                    raise ValueError('اكتب رقمك بالصيغة الدولية مثل 2010xxxxxxxx')
+                msg = str(b.get('message') or '').strip()
+                if not msg or len(msg) > 4000:
+                    raise ValueError('اكتب نص الرسالة')
+                att = read_attachment(b.get('attachment'))
+                with lock:
+                    mf = config.get('media_format') or ''
+                if att and needs_link(mf):
+                    att = host_attachment(att)
+                deliver(phone, msg, att)
+                return self.respond(200, {'ok': True})
+            if path == '/bridge/campaign':
+                return self.respond(200, self.new_campaign(b))
+            if path in ('/bridge/stop', '/bridge/pause', '/bridge/resume'):
+                jid = str(b.get('job_id') or '')
+                if path == '/bridge/resume':
+                    # If the old worker of this job is still winding down after a pause, let it finish first.
+                    for _ in range(40):
+                        with lock:
+                            job = jobs.get(jid)
+                            t = job.get('_thread') if job else None
+                            busy = active_job == jid and t is not None and t.is_alive() and job['cancel']
+                        if not busy:
+                            break
+                        time.sleep(0.1)
+                with lock:
+                    job = jobs.get(jid)
+                    if not job:
+                        raise ValueError('الحملة مش موجودة')
+                    if path == '/bridge/resume':
+                        if active_job and active_job != jid:
+                            raise ValueError('فيه حملة تانية شغالة. أوقفها الأول.')
+                        if active_job == jid:
+                            return self.respond(200, {'ok': True})
+                        if job['status'] in ('finished',):
+                            raise ValueError('الحملة دي خلصت')
+                        job['cancel'] = False
+                        job['status'] = 'running'
+                        job['pause_reason'] = ''
+                        job['consecutive_fail'] = 0
+                        persist(job)
+                        start_worker(jid)
+                    else:
+                        job['cancel'] = True
+                        if path == '/bridge/pause':
+                            pause(job, 'وقفتها بنفسك. اضغط «استكمال» وقت ما تحب.')
+                        else:
+                            job['status'] = 'stopped'
+                            job['pause_reason'] = ''
+                        persist(job)
+                return self.respond(200, {'ok': True})
+        except ProviderError as exc:
+            return self.fail(exc)
+        except Exception as exc:
+            return self.fail(exc)
+        return self.respond(404, {'error': 'Not Found'})
+
+    def detect(self, b):
+        """Try ONE candidate format on the operator's own number, starting at index `start`.
+        Candidates that WaPilot rejects are skipped automatically (nothing is sent for them).
+        The first accepted one is returned so the operator can confirm it really arrived."""
+        kind = b.get('kind')
+        phone = re.sub(r'\D', '', str(b.get('phone', '')))
+        if not PHONE_RE.fullmatch(phone):
+            raise ValueError('اكتب رقمك أنت بالصيغة الدولية (مثال 2010xxxxxxxx)')
+        if b.get('own_number') is not True:
+            raise ValueError('أكد إن الرقم ده رقمك')
+        start = max(0, int(b.get('start') or 0))
+        tried = []
+        upload_note = ''
+        if kind == 'text':
+            order = TEXT_ORDER
+            att = None
+        elif kind == 'media':
+            att = read_attachment(b.get('attachment'))
+            if not att:
+                raise ValueError('اختار صورة أو حط رابط صورة في تبويب «إنشاء حملة» الأول')
+            upload_note = ''
+            if not att.get('url'):
+                try:
+                    att = host_attachment(att)
+                except ValueError as exc:
+                    upload_note = str(exc)
+            with lock:
+                tf = config.get('text_format') or ''
+            first = 'legacy' if tf.startswith('legacy') else 'api'
+            order = media_formats_for([first, 'api' if first == 'legacy' else 'legacy'])
+            if att['type'] == 'video':
+                order = [o for o in order if not o.endswith(':image_b64')]
+        else:
+            raise ValueError('نوع غير معروف')
+        if kind == 'media' and not att.get('url'):
+            order = [o for o in order if o.endswith(':image_b64')]  # no link available: only raw upload can work
+        for idx in range(start, len(order)):
+            fid = order[idx]
+            n = idx + 1
+            text = f"{b.get('message') or 'تجربة Campaign Manager'} (#{n})"
+            try:
+                if kind == 'text':
+                    send_text(phone, text, fid)
+                    label = TEXT_LABELS.get(fid, fid)
+                else:
+                    send_media(phone, text, att, fid)
+                    label = media_label(fid)
+                return {'found': True, 'id': fid, 'label': label, 'number': n, 'next': idx + 1,
+                        'total': len(order), 'tried': tried, 'media_link': (att or {}).get('url', '') if kind == 'media' else ''}
+            except ProviderError as exc:
+                if exc.kind in ('auth', 'network', 'disconnected', 'rate'):
+                    raise
+                tried.append({'number': n, 'error': str(exc)})
+        out = {'found': False, 'total': len(order), 'tried': tried}
+        if kind == 'media' and upload_note:
+            out['upload_error'] = upload_note
+        return out
+
+    def new_campaign(self, b):
+        with lock:
+            if active_job:
+                raise ValueError('فيه حملة شغالة دلوقتي. وقفها أو استنى تخلص.')
+        rows = b.get('recipients')
+        text = b.get('message')
+        if not isinstance(rows, list) or not rows or len(rows) > 100000:
+            raise ValueError('مفيش أرقام محددة للإرسال')
+        if not isinstance(text, str) or not text.strip() or len(text) > 4000:
+            raise ValueError('اكتب نص الرسالة')
+        att = read_attachment(b.get('attachment'))
+        with lock:
+            if att and not config.get('media_format'):
+                raise ValueError('لسه ما اتحددتش طريقة إرسال الصور. من «إعدادات الربط» اعمل «اكتشاف طريقة إرسال الصورة» على رقمك مرة واحدة.')
+            instance_or_fail()
+            mf = config.get('media_format') or ''
+        if att and needs_link(mf):
+            att = host_attachment(att)          # upload once — not 16 MB with every message
+            if mf != 'custom':
+                att.pop('base64', None)
+        recipients, seen = [], set()
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            if r.get('consent') == 'optout':  # people who asked to stop are skipped silently
+                continue
+            ph = str(r.get('phone', ''))
+            if PHONE_RE.fullmatch(ph) and ph not in seen:
+                seen.add(ph)
+                recipients.append({'phone': ph, 'name': str(r.get('name') or '')[:80]})
+        auto = b.get('auto') is True
+        skipped = 0
+        if auto:  # never message the same person twice in auto mode
+            done = already_sent_phones()
+            before = len(recipients)
+            recipients = [r for r in recipients if r['phone'] not in done]
+            skipped = before - len(recipients)
+            if not recipients:
+                raise ValueError('كل الأرقام دي اتبعتلها قبل كده. مفيش حد باقي للإرسال التلقائي.')
+        if not recipients:
+            raise ValueError('مفيش أرقام صالحة في التحديد')
+        pacing = clean_pacing(b.get('pacing') or config['pacing'])
+        jid = uuid.uuid4().hex
+        job = {'id': jid, 'name': str(b.get('name') or 'حملة')[:100], 'status': 'running', 'total': len(recipients),
+               'processed': 0, 'accepted': 0, 'failed': 0, 'last_error': '', 'pause_reason': '', 'cancel': False,
+               'next_send_at': None, 'created': int(time.time() * 1000), 'recipients': recipients, 'message': text,
+               'results': [], 'pacing': pacing, 'has_media': bool(att), 'consecutive_fail': 0,
+               'auto': auto, 'skipped': skipped}
+        save_job_media(jid, att)
+        with lock:
+            if active_job:
+                raise ValueError('فيه حملة شغالة دلوقتي.')
+            jobs[jid] = job
+            persist(job)
+            start_worker(jid)
+        return {'job_id': jid, 'total': len(recipients), 'skipped': skipped}
+
+
+# ---------------------------------------------------------------- startup
+class LocalServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def server_bind(self):
+        if sys.platform == 'win32':
+            self.allow_reuse_address = False
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
+def running_copy(port):
+    try:
+        with urllib.request.urlopen(f'http://127.0.0.1:{port}/bridge/ping', timeout=1.5) as r:
+            return json.loads(r.read().decode('utf-8')).get('app') == 'campaign-manager'
+    except Exception:
+        return False
+
+
+def bind_local_server():
+    for port in range(PORT, LAST_PORT + 1):
+        try:
+            return LocalServer(('127.0.0.1', port), Handler)
+        except OSError as exc:
+            if exc.errno not in (errno.EADDRINUSE, 10048, 10013):
+                raise
+    raise OSError(f'كل المنافذ {PORT}–{LAST_PORT} مشغولة')
+
+
+def find_existing():
+    for port in range(PORT, LAST_PORT + 1):
+        if running_copy(port):
+            return f'http://127.0.0.1:{port}/'
+    return None
+
+
+def write_direct_html(port):
+    """Campaign_Manager.html: the same page, but able to talk to this server when opened
+    by double-click (file://). It carries a private key so other websites can't use the bridge."""
+    if not TEMPLATE.exists():
+        return
+    html = TEMPLATE.read_text('utf-8')
+    inject = ('<script>window.CM_BRIDGE=' + json.dumps({'base': f'http://127.0.0.1:{port}', 'key': ACCESS_KEY}) + ';</script>')
+    html = html.replace('<!--CM_BRIDGE-->', inject, 1)
+    tmp = DIRECT_HTML.with_suffix('.tmp')
+    tmp.write_text(html, 'utf-8')
+    os.replace(tmp, DIRECT_HTML)
+
+
+def prepare(server):
+    load_jobs()
+    # An auto-send that was running when the laptop/program closed continues by itself.
+    live_auto = [j for j in jobs.values() if j.get('_was_live') and j.get('auto') and j['processed'] < j['total']]
+    if live_auto:
+        j = max(live_auto, key=lambda x: x.get('created', 0))
+        with lock:
+            j['status'], j['pause_reason'], j['cancel'] = 'running', '', False
+            persist(j)
+            start_worker(j['id'])
+    write_direct_html(server.server_port)
+    return f'http://127.0.0.1:{server.server_port}/'
+
+
+def main():
+    existing = find_existing()
+    if existing:
+        print('البرنامج شغال بالفعل:', existing, flush=True)
+        webbrowser.open(existing)
+        return
+    with bind_local_server() as server:
+        url = prepare(server)
+        print('Campaign Manager Pro V3 شغال على', url, flush=True)
+        print('سيب الشباك ده مفتوح طول ما بتستخدم البرنامج. للإيقاف اقفل الشباك.', flush=True)
+        try:
+            webbrowser.open(url)
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == '__main__':
+    main()

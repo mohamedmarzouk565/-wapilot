@@ -1,0 +1,194 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Campaign Manager | إدارة الأرقام والحملات</title>
+<style>
+:root{--bg:#071426;--panel:#102238;--panel2:#142b43;--line:#2b4461;--text:#eef6ff;--muted:#9db3ca;--blue:#33acff;--green:#54dcac;--red:#fa8b93;--gold:#ffce89}*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 7% -8%,#123d5d,transparent 35%),var(--bg);font-family:Tahoma,Arial,sans-serif;color:var(--text)}button,input,textarea,select{font:inherit}button{cursor:pointer;transition:.15s}button:hover:not(:disabled){filter:brightness(1.1)}button:disabled{opacity:.45;cursor:not-allowed}.shell{max-width:1510px;margin:auto;padding:22px}.top{display:flex;gap:18px;align-items:center;justify-content:space-between;margin-bottom:20px}.logo{width:49px;height:49px;border:1px solid #399cda;border-radius:14px;display:grid;place-items:center;background:#103e62;color:#b8e9ff;font-size:26px}.brand{display:flex;align-items:center;gap:13px}.brand h1{margin:0;font-size:22px}.muted{color:var(--muted);font-size:12px}.pill{display:inline-block;background:#153d46;color:#a4f4df;padding:7px 12px;border-radius:99px;border:1px solid #2d776a;font-size:12px}.hero{border:1px solid #276397;background:linear-gradient(110deg,#163e5c,#112137 70%);padding:21px;border-radius:18px;margin-bottom:18px;display:flex;justify-content:space-between;gap:14px;align-items:center}.hero h2{margin:0 0 8px;font-size:21px}.hero p{margin:0;color:#b7d4e8;font-size:13px;line-height:1.9}.metrics{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:18px}.metric,.card{background:var(--panel);border:1px solid var(--line);border-radius:16px}.metric{padding:16px}.metric span{color:var(--muted);font-size:12px}.metric strong{display:block;font-size:25px;margin-top:6px;direction:ltr;text-align:right}.layout{display:grid;grid-template-columns:320px minmax(0,1fr);gap:16px;align-items:start}.card{padding:17px;margin-bottom:15px}.card h3{font-size:15px;margin:0 0 16px;display:flex;gap:8px;align-items:center}.field{margin-bottom:13px}.field label{display:block;font-size:12px;color:#c4d8e8;margin-bottom:7px}.field input,.field select,.field textarea,.search{width:100%;padding:11px 12px;border:1px solid #35516d;background:#0a1b2c;border-radius:10px;outline:0;color:var(--text);min-width:0}.field input:focus,.field select:focus,.field textarea:focus,.search:focus{border-color:var(--blue)}input[type=file]{font-size:12px}select option{background:#102238}.btn{border:1px solid #2c80b9;background:#127ec5;color:white;border-radius:10px;padding:11px 15px;font-weight:bold}.btn.secondary{background:#162b41;border-color:#3b5772;color:#d8efff}.btn.danger{background:#4a2637;border-color:#9d4c5f}.btn.good{background:#146c62;border-color:#32ab8c}.btn.sm{font-size:12px;padding:7px 10px}.btnbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:15px}.tab{background:#142940;border:1px solid #35516c;color:#c0d6e9;padding:11px 18px;border-radius:12px}.tab.active{border-color:#39b3fe;background:#164d70;color:white}.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.hint{font-size:12px;line-height:1.9;color:#a9bed1}.note{padding:12px;border:1px solid #72613d;background:#322c23;border-radius:11px;color:#ffdda0;font-size:12px;line-height:1.85}.notice{padding:11px 13px;border:1px solid #225f71;background:#123443;border-radius:9px;color:#bfeaff;font-size:12px;line-height:1.8;margin-bottom:12px}.tablebox{border:1px solid var(--line);overflow:auto;border-radius:12px;max-height:495px}.table{width:100%;border-collapse:collapse;font-size:12px;white-space:nowrap}.table th{background:#18354f;text-align:right;position:sticky;top:0;padding:12px;z-index:1}.table td{border-top:1px solid #274158;padding:10px;color:#d9eaf6}.table tbody tr:hover{background:#183045}.small{font-size:11px}.dash{background:#1b3449;padding:6px 9px;border-radius:7px;color:#b6d2e7}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}.checks{display:flex;flex-wrap:wrap;gap:8px}.checkpill{border:1px solid #34526f;background:#122a41;border-radius:9px;padding:9px 11px;font-size:12px;display:flex;gap:6px;align-items:center}.checkpill input{accent-color:#2dacf6}.hidden{display:none!important}textarea{resize:vertical;min-height:100px}.foot{margin-top:12px;color:var(--muted);font-size:11px}.badge{font-size:11px;padding:4px 8px;border-radius:20px;background:#204661;color:#c5e7ff}.badge.ok{background:#17483c;color:#a4f6d6}.badge.no{background:#4d2930;color:#ffa7ae}.status{font-size:12px;margin-top:9px;min-height:16px;color:#9ee9c8}.controlRow{display:grid;grid-template-columns:1fr 1fr;gap:11px}.vspace>*{margin-bottom:10px}.pageButtons{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.selectednum{color:#6ce8bc;font-weight:bold}.backdrop{position:fixed;inset:0;background:#0009;display:grid;place-items:center;padding:15px;z-index:20}.dialog{background:#11283d;border:1px solid #47728b;border-radius:16px;max-width:550px;width:100%;padding:22px;box-shadow:0 25px 80px #0008}.modaltext{max-height:60vh;overflow:auto;line-height:1.9;white-space:pre-wrap;word-break:break-word}.navbadge{font-size:11px;color:#a2bcce}.switchline{display:flex;align-items:center;gap:8px;font-size:12px}.switchline input{accent-color:#36acf4}.sectionline{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.progress{height:7px;border-radius:8px;overflow:hidden;background:#274159;margin:8px 0}.progress>div{height:100%;background:#42bbfd;width:0;transition:.2s}.sublabel{color:#a6c5dc;font-size:12px}.uploadfeedback{border:1px solid #285b70;background:#102c40;padding:11px;border-radius:10px;font-size:12px;line-height:1.8}.provider{padding:11px 13px;border:1px solid #35546c;background:#112940;border-radius:10px}.provider strong{display:block;margin-bottom:4px}.provider p{font-size:12px;color:#afc5d5;margin:0;line-height:1.7}@media(max-width:1050px){.layout{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(3,1fr)}}@media(max-width:700px){.shell{padding:11px}.top,.hero{align-items:flex-start;flex-direction:column}.metrics{grid-template-columns:repeat(2,1fr)}.two,.controlRow{grid-template-columns:1fr}.card{padding:12px}.metric strong{font-size:20px}}
+
+/* V2: theme variables + safe, accessible controls */
+:root[data-theme="light"]{--bg:#f1f6fd;--panel:#ffffff;--panel2:#eaf3fd;--line:#d1deee;--text:#142d48;--muted:#546e87;--blue:#096fb8;--green:#137e60;--red:#c83e4c;--gold:#835b13;color-scheme:light}
+:root[data-theme="light"] body{background:radial-gradient(circle at 8% -8%,#d8ebff,transparent 35%),var(--bg)}
+:root[data-theme="light"] .logo{background:#e0f2ff;color:#0d6398}
+:root[data-theme="light"] .pill{background:#dff5ea;color:#075f41}
+:root[data-theme="light"] .hero{background:linear-gradient(125deg,#e7f4ff,#ffffff)}
+:root[data-theme="light"] .btn.secondary{background:#edf4fb;color:#1d4369}
+:root[data-theme="light"] .btn.good{color:#ffffff}
+:root[data-theme="light"] input,:root[data-theme="light"] select,:root[data-theme="light"] textarea{background:#ffffff!important;color:#19324a!important}
+:root[data-theme="light"] .badge,:root[data-theme="light"] .navbadge{color:#14486e}
+
+:root[data-theme="light"] .notice{background:#e4f5ff;border-color:#c3dff0;color:#1c526a}
+:root[data-theme="light"] .table th{background:#e0ecfa;color:#18436b}
+:root[data-theme="light"] .table td{border-top-color:#d9e4f0}
+:root[data-theme="light"] .provider{background:#f1f7ff;border-color:#d4e3f1;color:#1a3552}
+:root[data-theme="light"] .provider p{color:#52708d}
+:root[data-theme="light"] .metric{background:#fff}
+:root[data-theme="light"] .hero{border-color:#bfd8ee;color:#183550}
+:root[data-theme="light"] .hero h2{color:#14395d}
+:root[data-theme="light"] .bridge-status{background:#ffffff;color:#1c3854}
+:root[data-theme="light"] .badge.no{background:#fce5e5;color:#983b3b}
+:root[data-theme="light"] a{color:#086bb5}
+.header-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.bridge-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.bridge-box{border:1px solid var(--line);background:var(--panel2);padding:15px;border-radius:14px;margin-top:12px}.bridge-status{padding:10px;border-radius:10px;border:1px solid var(--line);font-size:13px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere}
+.bridge-qr{display:none;margin:14px auto;max-width:240px;max-height:240px;object-fit:contain;background:white;padding:10px;border-radius:12px}
+.bridge-tools{display:flex;gap:8px;flex-wrap:wrap}.bridge-tools .btn{white-space:normal}.bridge-box h3{margin:0 0 10px}.bridge-box .hint{line-height:1.8}.bridge-box code{direction:ltr;unicode-bidi:isolate}
+#sendStatus{margin-top:12px} #themeToggle{white-space:nowrap}
+@media(max-width:750px){.bridge-grid{grid-template-columns:1fr}.top{align-items:flex-start}.header-actions{justify-content:flex-start}}
+
+.connection-choice{display:flex;gap:8px;flex-wrap:wrap}.connection-choice .btn{flex:1;min-width:150px}
+.setup-wrap{border:1px solid var(--line);border-radius:12px;padding:15px;margin-top:15px;background:var(--panel)}
+#qrView .bridge-qr{display:block;max-width:300px;max-height:300px}
+#qrView .bridge-qr:not([src]){display:none}
+#advancedConnect summary{padding:4px;list-style:revert}
+
+/* V2.7 – accessible high-contrast white alerts in both themes */
+#modal .dialog{background:#ffffff!important;color:#1a2d40!important;border:2px solid #c5d4e2!important;box-shadow:0 22px 76px rgba(0,0,0,.35)!important}
+#modal #modalTitle{color:#142c45!important;font-size:19px;margin:0}
+#modal #modalText{color:#22364c!important;font-size:14px;font-weight:500;line-height:2;white-space:pre-wrap;overflow-wrap:anywhere}
+#modal #modalClose{background:#f0f5fa!important;color:#173653!important;border:1px solid #b9cede!important;opacity:1!important}
+#modal #modalActions .btn.secondary{background:#edf4fa!important;color:#173653!important;border-color:#c5d4e2!important}
+#modal #modalActions .btn:not(.secondary){background:#0878bc!important;color:#fff!important}
+#modal .sectionline{padding-bottom:12px;border-bottom:1px solid #d6e1ea;margin-bottom:14px}
+#modal .dialog:focus-within{outline:2px solid #80c9fb;outline-offset:3px}
+
+/* V2.8: live queue counter, readable in both themes. */
+.cm-live{margin:16px 0;padding:17px;border:1px solid #2a89b5;border-radius:15px;background:linear-gradient(125deg,rgba(16,70,103,.45),rgba(20,41,67,.55));color:var(--text)}
+.cm-live h3{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 13px;font-size:15px}
+.cm-live .numbers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.cm-live .number{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:10px;text-align:center;min-width:0}
+.cm-live .number b{display:block;font-size:clamp(17px,2vw,26px);font-variant-numeric:tabular-nums;direction:ltr}
+.cm-live .number span{font-size:11px;color:var(--muted);line-height:1.5}
+.cm-meter{height:14px;background:rgba(73,101,126,.35);border-radius:99px;overflow:hidden;position:relative;margin:12px 0 8px;border:1px solid var(--line)}
+.cm-fill{height:100%;width:0%;background:linear-gradient(90deg,#0ca77b,#4de7bc);transition:width .4s ease}
+.cm-job-details{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;line-height:1.8;font-size:12px;color:var(--text)}
+.cm-mini{position:fixed;bottom:16px;left:16px;z-index:18;width:min(355px,calc(100vw - 32px));padding:14px 15px;background:var(--panel);border:1px solid #349dc5;border-radius:14px;box-shadow:0 10px 35px #0008;color:var(--text)}
+.cm-mini .cm-meter{height:9px;margin:8px 0}.cm-mini .muted{line-height:1.5}.cm-mini b{font-variant-numeric:tabular-nums}
+body.light .cm-live,body[data-theme="light"] .cm-live,html[data-theme="light"] .cm-live{background:#e6f3fb;color:#14334c}
+@media(max-width:700px){.cm-live .numbers{grid-template-columns:repeat(2,minmax(0,1fr))}.cm-mini{bottom:8px;left:8px}}
+
+/* V2.9 — searchable 30-contact batches */
+.cm-batch-panel{margin:0 0 15px;padding:15px;border-radius:14px;border:1px solid #438ab5;background:linear-gradient(125deg,rgba(36,119,162,.17),rgba(17,57,89,.12));position:relative}
+.cm-batch-title{font-size:15px;font-weight:800;margin-bottom:5px;color:var(--text)}
+.cm-batch-grid{display:flex;gap:9px;align-items:flex-end;flex-wrap:wrap;margin-top:10px}
+.cm-batch-lookup{position:relative;flex:1 1 240px;min-width:200px}
+.cm-batch-lookup>label{font-size:12px;color:var(--muted);display:block;margin-bottom:7px}
+.cm-batch-searchrow{display:flex;gap:5px}
+.cm-batch-searchrow input{width:100%;min-width:0;border:1px solid #3b6f96;border-radius:9px;padding:11px 12px;background:var(--panel);color:var(--text);outline:0}
+.cm-batch-searchrow input:focus{border-color:#41baff}
+.cm-batch-dropdown{display:none;position:absolute;z-index:12;top:calc(100% + 5px);right:0;left:0;max-height:265px;overflow:auto;background:var(--panel);box-shadow:0 18px 35px #001b3070;border:1px solid #3a779e;border-radius:10px;padding:5px}
+.cm-batch-dropdown.open{display:block}
+.cm-batch-dropdown button{width:100%;text-align:right;padding:10px 9px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--text);cursor:pointer;border-radius:5px;font-size:12px}
+.cm-batch-dropdown button:hover:not(:disabled){background:rgba(73,174,230,.16)}
+.cm-batch-dropdown button:disabled{cursor:not-allowed;opacity:.4}
+.cm-batch-dropdown .cm-empty{text-align:center;color:var(--muted);padding:15px;font-size:12px}
+.cm-batch-info{font-size:12px;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:11px;margin-top:11px;line-height:1.9}
+.cm-batch-help{font-size:11px;color:var(--muted);margin-top:5px;line-height:1.8}
+.cm-batch-actions{display:flex;gap:7px;flex-wrap:wrap}
+.cm-batch-actions .btn{white-space:nowrap}
+</style></head><body><main class="shell">
+<header class="top"><div class="brand"><div class="logo">✉</div><div><h1>Campaign Manager <span style="color:#47bbff">Pro</span></h1><div class="muted">إدارة جهات الاتصال وحملات الرسائل | نسخة نسخة المرفقات • رفع ولصق Ctrl+V</div></div></div><div class="header-actions"><button type="button" class="btn secondary" id="themeToggle">☀️ الوضع الفاتح</button><span class="pill">● Number History — تخزين محلي</span></div></header>
+<div class="hero"><div><h2>كل أرقام عملائك في مكان واحد</h2><p>ارفع Excel أو CSV، نظّف الأرقام، ثم كوّن قوائم إرسال من الملف الحالي أو السجل المحفوظ.<br>الدول المختلطة مدعومة: 010، 002010، +20، 05، 9665، 009665، +966، بالإضافة لأرقام دولية وأرقام مكتوبة بالأرقام العربية. ويتم منع التكرار بعد توحيد الصيغ.</p></div><div class="btnbar"><button class="btn secondary" id="exportBackup">⬇ تصدير نسخة احتياطية</button><button class="btn secondary" id="importBackupButton">⬆ استعادة نسخة</button><input type="file" id="backupFile" accept=".json" hidden></div></div>
+<div id="launchHint" class="note hidden" style="margin-bottom:15px;font-size:14px;line-height:2">
+<b>⚠ ملف HTML مفتوح مباشرة، ولذلك اتصال WaPilot لا يعمل.</b>
+فك ضغط الحزمة وشغّل <b>OPEN_CAMPAIGN_MANAGER.pyw</b> بدل الضغط على HTML.
+بعدها افتح <a href="http://127.0.0.1:8765" target="_blank" rel="noopener">http://127.0.0.1:8765</a>.
+<br>الرفع واللصق والمعاينة متاحين هنا. للإرسال عبر WaPilot، شغّل START_CAMPAIGN_MANAGER.bat من الحزمة.
+</div><div id="backendHint" class="notice hidden" style="margin-bottom:14px"></div>
+<section class="metrics"><div class="metric"><span>أرقام فريدة محفوظة</span><strong id="statTotal">0</strong></div><div class="metric"><span>أرقام الملف الحالي</span><strong id="statCurrent">0</strong></div><div class="metric"><span>محدد للإرسال</span><strong id="statSelected">0</strong></div><div class="metric"><span>اتبعت النهارده</span><strong id="statConsent">0</strong></div><div class="metric"><span>الحملات المحفوظة</span><strong id="statCampaigns">0</strong></div></section>
+<div class="layout"><aside>
+<section class="card"><h3>📂 استيراد جهات الاتصال</h3><div class="field"><label>ملف Excel / CSV (يمكن أسماء وأرقام أو أرقام فقط)</label><input type="file" id="uploadFile" accept=".xlsx,.xls,.csv,.txt" multiple>
+<div id="dropFiles" class="note" style="margin-top:8px">أو اسحب ملفات Excel وCSV هنا. كل اختيار جديد يُضاف لقائمة الاستيراد.</div>
+<button type="button" class="btn secondary sm hidden" id="clearImport">تفريغ قائمة الملفات</button></div><div class="btnbar" style="margin:8px 0 12px"><button class="btn good" id="directUpload" style="flex:1">⬆ رفع وحفظ الأرقام</button></div><div id="importFilesSummary" class="hint">اختار ملفًا أو أكثر واضغط Upload. البرنامج يقرأ جميع الشيتات، ويفهم الأرقام المصرية والسعودية والدولية بصيغها الشائعة، ويعتمد عمود Phone الكامل ويحفظ الأرقام الجديدة فقط. الأرقام الملتبسة تظهر في تقرير للمراجعة.</div><div class="field"><label>الدولة الافتراضية للأرقام المحلية</label><select id="defaultCountry"><option value="auto">اكتشاف مصر / السعودية تلقائيًا</option><option value="EG">مصر (+20)</option><option value="SA">السعودية (+966)</option><option value="INTL">الأرقام الدولية فقط</option></select></div><div class="field"><label>الموافقة على الرسائل</label><select id="importConsent"><option value="unknown">عادي</option><option value="optin">أؤكد أن جميع المستلمين وافقوا على التواصل عبر القناة المختارة</option></select></div><div id="mapping" class="hidden"><div class="field"><label for="mappingSheet">الشيت المراد مراجعته</label><select id="mappingSheet"></select></div>
+<div class="field"><label for="headerRow">عدد الصفوف الأولى التي يتم تخطيها</label><input id="headerRow" type="number" min="0" step="1" placeholder="تلقائي"></div><div class="field"><label>عمود رقم الهاتف</label><select id="phoneCol"></select></div><div class="field"><label>عمود الاسم (اختياري)</label><select id="nameCol"></select></div><div class="field"><label>عمود حالة الموافقة (اختياري)</label><select id="consentCol"></select></div><div class="field"><label>معاينة السجلات</label><div id="filePreview" class="hint"></div></div><button class="btn good" style="width:100%" id="commitImport">حفظ الملفات بالإعدادات الحالية</button></div><div id="importStatus" class="status"></div><div id="importProgress" class="progress hidden"><div></div></div><div class="foot">الملفات لا تُرفع إلى خادم. زر Upload يحفظ الأرقام مباشرة في Number History بدون تكرار، ويقرأ كل صفحات Excel. الأرقام غير الصالحة تظهر في تقرير قابل للتنزيل.</div></section>
+<section class="card" id="waNumbersCard"><h3>📲 أرقام من الواتساب</h3>
+<p class="hint">اسحب كل الأرقام اللي ليها شات على رقم الواتساب المربوط، أو استخرج الأرقام من ملف (شات متصدّر من واتساب، جهات اتصال VCF، أو أي ملف فيه أرقام). التكرار بيتشال لوحده.</p>
+<button type="button" class="btn good" id="waPull" style="width:100%">📲 اسحب الأرقام من الواتساب</button>
+<label class="btn secondary" for="extractFile" style="width:100%;margin-top:8px">📄 استخرج أرقام من ملف</label>
+<input type="file" id="extractFile" accept=".txt,.vcf,.csv,.json,.html,.htm" multiple class="hidden">
+<div id="waResult" class="notice hidden" style="margin-top:12px"></div>
+<div class="btnbar hidden" id="waActions"><button type="button" class="btn good sm" id="waAdd">➕ ضيفهم للبرنامج</button><button type="button" class="btn secondary sm" id="waExcel">⬇ تنزيل Excel</button><button type="button" class="btn secondary sm" id="waSelectNew">☑ حدد الجداد بس</button></div>
+</section><section class="card"><h3>🔎 البحث والفلاتر</h3><div class="field"><label>ابحث برقم أو اسم</label><input id="search" placeholder="مثال: أحمد، 010، +966..."></div><div class="field"><label>الدولة</label><select id="countryFilter"><option value="all">كل الدول</option><option value="EG">🇪🇬 مصر</option><option value="SA">🇸🇦 السعودية</option><option value="OTHER">🌎 دول أخرى</option></select></div><div class="field"><label>حالة الموافقة</label><select id="consentFilter"><option value="all">الكل</option><option value="optin">موافق على التواصل</option><option value="unknown">لم تُتحقق الموافقة</option><option value="optout">طلب إيقاف الرسائل</option></select></div><div class="field"><label>الترتيب</label><select id="sort"><option value="new">الأحدث أولًا</option><option value="old">الأقدم أولًا</option><option value="name">بالاسم</option><option value="phone">برقم الهاتف</option></select></div><button class="btn secondary" id="resetFilters">إعادة ضبط الفلاتر</button></section>
+<section class="card"><h3>🔒 الخصوصية وحفظ البيانات</h3><div class="note">الأرقام محفوظة في قاعدة IndexedDB داخل هذا المتصفح فقط، وليست في سيرفر. قد تفقدها عند حذف بيانات المتصفح أو فتح الملف بجهاز مختلف. صدّر نسخة احتياطية بشكل دوري. إرسال آلاف الرسائل الآلي يتطلب خادمًا ومزود رسائل متصلًا.</div></section>
+</aside><div><div class="tabs"><button class="tab active" data-tab="contacts">👥 جهات الاتصال</button><button class="tab" data-tab="compose">✉ إنشاء حملة</button><button class="tab" data-tab="campaigns">📋 سجل الحملات</button><button class="tab" data-tab="settings">⚙ إعدادات الربط</button></div>
+<section id="tab-contacts"><div class="card"><div class="toolbar"><div class="btnbar"><button class="btn sm" id="modeCurrent">آخر ملف اترفع</button><button class="btn secondary sm" id="modeHistory">كل الأرقام</button><span id="shownCount" class="navbadge"></span></div><span class="sublabel" id="currentFileLabel">لم يتم استيراد ملف في هذه الجلسة</span></div><div class="btnbar" style="margin-bottom:12px"><button class="btn secondary sm" id="selAll">تحديد كل النتائج</button><button class="btn secondary sm" id="selNone">إلغاء التحديد</button><button class="btn secondary sm" id="selVisible">تحديد الصفحة الظاهرة</button><button class="btn secondary sm" id="selCustom">تحديد عدد مخصص</button></div><div class="btnbar" style="margin-bottom:14px" id="quickBtns"></div><div class="cm-batch-panel" id="cmBatchPanelContacts">
+  <div class="cm-batch-title">📦 تحديد دفعات الإرسال — 30 رقمًا في كل دفعة</div>
+  <div class="cm-batch-help">اختر الدفعة من 1 حتى 1000؛ القائمة فيها بحث بالرقم أو الاسم، مثل «5» أو «الخامسة». كل دفعة مستقلة وتلغي تحديد الدفعة السابقة. الترتيب حسب فلاتر القائمة الحالية.</div>
+  <div class="cm-batch-grid">
+    <div class="cm-batch-lookup"><label for="cmBatchSearchContacts">🔎 البحث عن الدفعة / اختيار من القائمة</label>
+      <div class="cm-batch-searchrow"><input id="cmBatchSearchContacts" type="text" autocomplete="off" placeholder="اكتب: الدفعة الخامسة، أو 250..." aria-expanded="false" aria-controls="cmBatchDropdownContacts">
+      <button type="button" class="btn secondary" id="cmBatchToggleContacts" title="عرض قائمة الدفعات">▾</button></div>
+      <div id="cmBatchDropdownContacts" class="cm-batch-dropdown" role="listbox"></div>
+    </div>
+    <div class="cm-batch-actions"><button type="button" class="btn secondary sm" id="cmBatchPrevContacts">السّابقة ◀</button><button type="button" class="btn secondary sm" id="cmBatchNextContacts">التالية ▶</button></div>
+  </div>
+  <div class="cm-batch-info" id="cmBatchInfoContacts">اختر دفعة لعرض أرقامها وتحديدها تلقائيًا.</div>
+</div><div class="notice" id="selectionSummary">لم يتم تحديد أرقام بعد.</div><div class="toolbar"><span class="sublabel">حدد المستلمين من النتائج المفلترة. الأرقام المُلغى اشتراكها لا تدخل قوائم الإرسال.</span><div class="btnbar"><button class="btn secondary sm" id="markOptin">تحديث الإذن المسجل للمحدد</button><button class="btn secondary sm" id="markOptout">إيقاف التواصل للمحدد</button><button class="btn secondary sm" id="exportContacts">تصدير CSV للنتائج</button></div></div><div class="tablebox"><table class="table"><thead><tr><th><input type="checkbox" id="pageToggle" title="تحديد الصفحة"></th><th>الاسم</th><th>رقم دولي</th><th>الدولة</th><th>الموافقة</th><th>تاريخ أول إضافة</th><th>إجراء</th></tr></thead><tbody id="contactRows"><tr><td colspan="7">ارفع ملف أرقام لبدء الاستخدام</td></tr></tbody></table></div><div class="toolbar" style="margin-top:13px"><span id="pageInfo" class="muted"></span><div class="pageButtons"><button class="btn secondary sm" id="prevPage">السابق</button><button class="btn secondary sm" id="nextPage">التالي</button></div></div></div></section>
+<section id="tab-compose" class="hidden"><div class="card"><div class="notice" style="margin-bottom:14px">⏱️ <b>إرسال متتابع بفاصل ثابت 40 ثانية</b> بين رسائل WaPilot: لا يتم إرسالها دفعة واحدة. الفاصل الزمني لا يضمن منع حظر الرقم؛ التزم بموافقات المستلمين وحدود الخدمة.</div><div class="sectionline"><h3>✉ تجهيز حملة جديدة</h3><span class="badge" id="composeSelected">0 مستلم محدد</span></div><div class="two"><div class="field"><label>اسم الحملة</label><input id="campaignName" placeholder="مثال: عروض أكتوبر"></div><div class="field"><label>قناة الإرسال</label><select id="channel"><option value="wapilot">WaPilot API</option><option value="meta">Meta WhatsApp Business API</option><option value="sms">SMS Gateway</option><option value="telegram">Telegram Bot</option><option value="whatsapp">WhatsApp عادي — يدوي</option></select></div></div><div id="providerInfo" class="provider" style="margin-bottom:14px"></div><div class="cm-batch-panel" id="cmBatchPanelCompose">
+  <div class="cm-batch-title">📦 تحديد دفعات الإرسال — 30 رقمًا في كل دفعة</div>
+  <div class="cm-batch-help">اختر الدفعة من 1 حتى 1000؛ القائمة فيها بحث بالرقم أو الاسم، مثل «5» أو «الخامسة». كل دفعة مستقلة وتلغي تحديد الدفعة السابقة. الترتيب حسب فلاتر القائمة الحالية.</div>
+  <div class="cm-batch-grid">
+    <div class="cm-batch-lookup"><label for="cmBatchSearchCompose">🔎 البحث عن الدفعة / اختيار من القائمة</label>
+      <div class="cm-batch-searchrow"><input id="cmBatchSearchCompose" type="text" autocomplete="off" placeholder="اكتب: الدفعة الخامسة، أو 250..." aria-expanded="false" aria-controls="cmBatchDropdownCompose">
+      <button type="button" class="btn secondary" id="cmBatchToggleCompose" title="عرض قائمة الدفعات">▾</button></div>
+      <div id="cmBatchDropdownCompose" class="cm-batch-dropdown" role="listbox"></div>
+    </div>
+    <div class="cm-batch-actions"><button type="button" class="btn secondary sm" id="cmBatchPrevCompose">السّابقة ◀</button><button type="button" class="btn secondary sm" id="cmBatchNextCompose">التالية ▶</button></div>
+  </div>
+  <div class="cm-batch-info" id="cmBatchInfoCompose">اختر دفعة لعرض أرقامها وتحديدها تلقائيًا.</div>
+</div><div class="field"><label>نص الرسالة الموحدة — متغير {name} لاسم المستلم</label><textarea id="messageText" placeholder="أهلًا {name}، يسعدنا التواصل معك..."></textarea></div><div id="composeAttachment" class="field">
+<label for="attachmentType">المرفق مع النص</label>
+<select id="attachmentType"><option value="">بدون مرفق</option><option value="image">صورة</option><option value="video">فيديو</option></select>
+<div class="btnbar"><label class="btn secondary" for="attachmentFile">اختار صورة أو فيديو</label>
+<input id="attachmentFile" type="file" accept="image/*,video/*" class="hidden">
+<button type="button" class="btn secondary hidden" id="removeAttachmentFile">إزالة الملف</button></div>
+<div class="hint" id="attachmentPasteHint" tabindex="0">انسخ الصورة أو ملف الفيديو، واضغط هنا ثم Ctrl+V. تقدر تلصق الصورة كمان في مربع نص الرسالة.</div>
+<div class="hint" id="attachmentFileStatus" role="status"></div><div id="attachmentPreview"></div>
+<div id="attachmentLink" class="field hidden"><label for="attachmentUrl">رابط مباشر للمرفق (HTTPS)</label>
+<input id="attachmentUrl" type="url" dir="ltr" placeholder="https://...">
+<div class="hint">WaPilot لازم يقدر يفتح الرابط. نص الرسالة هيتبعت مع المرفق حسب قالب الإرسال اللي حفظته.</div></div>
+</div><div class="two"><div class="field"><label>عرض الرسالة كما يراها المستلم</label><div class="notice" id="previewMsg">اكتب الرسالة أعلاه...</div></div><div class="field"><label>خيارات الحملة</label><p class="hint">حفظ المسودات وتصدير CSV وفتح واتساب يدويًا لا يحتاج تأكيد موافقة إضافي. الإرسال الآلي يستخدم المستلمين المؤهلين فقط، بعد توصيل واجهة WaPilot فعليًا.</p></div></div><div class="btnbar"><button class="btn good" id="saveCampaign">حفظ الحملة كمسودة</button><button class="btn secondary" id="exportCampaign">تصدير قائمة الحملة CSV</button><button class="btn" id="manualOpen">فتح أول رسالة في WhatsApp</button><button class="btn secondary" id="sendAutomatic" disabled>إرسال آلي — يتطلب Backend</button></div><section id="liveCampaignPanel" class="cm-live hidden" role="status" aria-live="off">
+  <h3>📡 عدّاد إرسال الحملة <span id="liveState" class="badge">قيد الإعداد</span></h3>
+  <div class="numbers">
+    <div class="number"><b id="liveAccepted">0</b><span>طلبات قبلها WaPilot</span></div>
+    <div class="number"><b id="liveFailed">0</b><span>فشل</span></div>
+    <div class="number"><b id="liveRemaining">0</b><span>باقي</span></div>
+    <div class="number"><b id="liveTotal">0</b><span>إجمالي المستلمين</span></div>
+  </div>
+  <div class="cm-meter" role="progressbar" aria-label="تقدم إرسال الحملة" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="liveProgress"><div class="cm-fill" id="liveFill"></div></div>
+  <div class="cm-job-details"><strong id="livePercent">0% مكتمل</strong><span id="liveCountdown">انتظار بدء الإرسال</span></div>
+  <div class="foot">«قُبل الطلب» يعني إن واجهة WaPilot قبلته، وليس تأكيد وصول الرسالة لهاتف العميل. فاصل ثابت 40 ثانية بين الطلبات.</div>
+  <div id="liveError" class="status" style="color:var(--red)"></div>
+</section>
+<div id="composeStatus" class="status"></div><div class="foot">شغّل البرنامج عبر One Click قبل استخدام إرسال WaPilot. اختبار الرسالة اختياري. بقية القنوات غير متصلة في هذه النسخة، وWhatsApp العادي يفتح محادثة واحدة يدويًا.</div></div></section>
+<section id="tab-campaigns" class="hidden"><div class="card"><h3>📋 سجل الحملات والمسودات</h3><p class="hint">المسودات تحفظ تفاصيل الحملة والأرقام المختارة في هذا المتصفح. حالة «مسودة» ليست دليلًا على أن الرسالة أُرسلت.</p><div class="tablebox"><table class="table"><thead><tr><th>الحملة</th><th>القناة</th><th>المستلمون</th><th>التاريخ</th><th>الحالة</th><th>إجراء</th></tr></thead><tbody id="campaignRows"></tbody></table></div></div></section>
+<section id="tab-settings" class="hidden"><div class="card">
+<h3>📲 حالة واتساب واتصال البرنامج</h3>
+<div class="notice">لو رقم واتساب بتاعك ظاهر <b>Connected</b> في WaPilot، فهو مربوط بالفعل: <b>مش محتاج QR ولا رقم هاتف مرة تانية</b>. المطلوب تشغيل OPEN_CAMPAIGN_MANAGER.pyw لربط واجهة البرنامج بخادم محلي، ثم إضافة التوكن محليًا لفحص الحالة.</div>
+<div class="bridge-box">
+ <div class="bridge-tools connection-choice"><button class="btn good" id="quickQR" type="button">▦ ربط بالـ QR</button><button class="btn secondary" id="quickPhone" type="button">☎ ربط برقم الهاتف</button><button class="btn secondary" id="checkWaStatus" type="button">↻ فحص الاتصال</button><button class="btn secondary" id="openWaPilot" type="button">↗ حساب WaPilot</button></div>
+ <div id="quickSetup" class="setup-wrap"><p class="hint">لو رقمك متصل بالفعل في WaPilot: ألصق مفتاح WaPilot داخل برنامجنا على جهازك لفحص الاتصال. ولو مش عايز تستخدم التوكن افتح QR مباشرة من صفحة WaPilot بالزر الموجود تحت. مفيش داعي تبعته في الشات أو تكتبه في ملف HTML؛ هيتحفظ في ذاكرة السيرفر المحلي مؤقتًا لحين إغلاقه. هنعرف رقم الـInstance تلقائيًا.</p>
+ <div class="field"><label>مفتاح اتصال WaPilot (مرة واحدة أثناء تشغيل البرنامج)</label><input id="easyToken" type="password" autocomplete="off" placeholder="ألصق مفتاح WaPilot هنا — لا يُكتب في ملف HTML"/></div>
+ <div class="bridge-tools"><button class="btn good" id="connectEasy" type="button">فحص وربط حساب WaPilot</button><span id="easyInstance" class="badge">لم يتم اختيار رقم بعد</span></div>
+ <div class="field hidden" id="selectInstanceWrap" style="margin-top:14px"><label>اختر حساب واتساب (لو عندك أكثر من حساب)</label><select id="easyInstanceSelect"></select><button class="btn secondary sm" id="selectEasyInstance" type="button" style="margin-top:8px">استخدام هذا الرقم</button></div>
+ </div>
+ <div id="qrView" class="hidden" style="text-align:center;margin-top:16px"><p class="hint">افتح واتساب أو واتساب بيزنس على الموبايل ← الأجهزة المرتبطة ← ربط جهاز، واعمل Scan.</p><button class="btn secondary" id="showQR" type="button">↻ تحديث QR الحقيقي</button> <button class="btn secondary" id="quickQRWaPilot" type="button">↗ عرض QR فورًا من WaPilot بدون Token</button><img class="bridge-qr" id="qrImage" alt="QR صادر من WaPilot API"/><div class="hint" id="qrHelp"></div></div>
+ <div id="phoneView" class="hidden" style="margin-top:15px"><h3>☎ ربط برقم الهاتف — Code Login</h3><p class="hint">الربط برقم الهاتف لا يتم بإدخال الرقم فقط؛ واتساب يتطلب <b>كود اقتران</b> يُدخَل من «الأجهزة المرتبطة → ربط باستخدام رقم الهاتف بدلًا من ذلك». زر «فتح Code Login» ينقلك إلى صفحة الـInstance داخل WaPilot لتوليد الكود الحقيقي. بعد إدخال الكود ارجع واضغط «فحص الاتصال» هنا.</p><div class="field"><label>رقم واتساب المراد ربطه (اختياري للعرض فقط، ولا يربط الحساب وحده)</label><input id="pairPhone" inputmode="tel" dir="ltr" placeholder="مثال: 2010... أو 9665..."/></div><button class="btn good" id="openPhoneLink" type="button">↗ فتح Code Login في WaPilot</button><div class="hint" style="margin-top:8px">لم نتحقق بعد من Endpoint إصدار كود اقتران بالهاتف عبر WaPilot API؛ لذلك لن نعرض كودًا وهميًا داخل البرنامج.</div></div>
+ <div id="bridgeStatus" class="bridge-status" style="margin-top:14px">لو رقمك Connected في WaPilot، لا تعيد ربط QR. شغّل الملف START_CAMPAIGN_MANAGER.bat أولًا. أرقام Number History لا تتأثر.</div>
+ <div id="instancesList" class="hint"></div>
+ </div>
+ <details class="bridge-box" id="advancedConnect"><summary style="cursor:pointer;font-weight:bold">⚙ إعدادات تقنية متقدمة — اختيارية (للمطور فقط)</summary>
+ <p class="hint">مش محتاج تملاها للربط أو لتجربة المسار المتاح. لو المسار التجريبي قديم، يمكنك إدخال Endpoint رسمي موثّق من حسابك هنا، بعد اختبار رقمك.</p>
+ <div class="bridge-grid"><div class="field"><label>API Token — للخادم المحلي</label><input id="wpToken" type="password" autocomplete="off"/></div><div class="field"><label>Instance ID</label><input id="wpInstance" placeholder="يتم اكتشافه تلقائيًا"/></div><div class="field"><label>مسار الإرسال (إذا تأكد من التوثيق)</label><input id="wpSendPath" dir="ltr"/></div><div class="field"><label>مسار QR المؤكد</label><input id="wpQrPath" dir="ltr" value="/v2/instances/{instance_id}/qr-code" readonly/></div></div>
+ <div class="field"><label>قالب JSON موثق لإرسال رسالة</label><textarea id="wpBodyTemplate" dir="ltr" style="min-height:75px" placeholder="صيغة الإرسال المؤكدة فقط؛ لا تستخدم قالبًا تخمينيًا"></textarea></div>
+ <div class="field"><label for="wpMediaPath">مسار إرسال المرفقات من توثيق WaPilot</label><input id="wpMediaPath" dir="ltr"></div>
+ <div class="field"><label for="wpMediaTemplate">قالب JSON لإرسال المرفقات</label><textarea id="wpMediaTemplate" dir="ltr"></textarea>
+ <div class="hint">استخدم أسماء الحقول الموجودة في توثيق حسابك. المتغيرات المتاحة: {phone} للرقم، {message} للنص، {media_url} للرابط، {media_type} لنوع المرفق، و{instance_id} للحساب. إذا كان WaPilot يدعم الملفات داخل JSON، استخدم {media_base64} أو {media_data_url}، ومعها {media_name} و{media_mime} حسب التوثيق.</div></div>
+ <div class="bridge-tools"><button class="btn secondary" id="saveWpConfig">حفظ خيارات الإرسال المتقدمة</button><button class="btn secondary" id="getInstances">جلب قائمة الحسابات</button><button class="btn secondary" id="checkBridge">فحص الخادم</button></div></details>
+ <div class="bridge-box"><h3>🧪 اختبار رسالة لرقمك (اختياري)</h3><p class="hint">البرنامج يدعم اختبارًا اختياريًا لمسار إرسال WaPilot. اختبار رسالة واحدة على رقمك يحدد إذا كان يعمل. لا ترسل حملة قبل وصول رسالة التجربة والتأكد منها بنفسك.</p>
+ <div class="bridge-grid"><div class="field"><label>رقم الاختبار الخاص بيك</label><input id="testPhone" dir="ltr" placeholder="2010... أو 9665..."/></div><div class="field"><label>نص التجربة</label><input id="testMessage" value="تجربة Campaign Manager Pro"/></div></div>
+ <label class="hint"><input id="ownPhoneConfirm" type="checkbox"/> أؤكد إن ده رقمي ومسموح لي أتواصل عليه</label>
+ <div class="bridge-tools" style="margin-top:10px"><label><input type="checkbox" id="testWithAttachment"> جرّب بالمرفق المختار في تبويب إنشاء حملة</label><button class="btn good" id="sendTest">اختبار رسالة لرقمي</button><button class="btn secondary hidden" id="confirmTestReached">✅ تأكيد وصول التجربة (اختياري)</button><button class="btn secondary" id="refreshSendJob">متابعة الحملة</button><button class="btn secondary" id="stopSendJob">إيقاف الحملة</button></div><div id="sendStatus" class="bridge-status" style="margin-top:10px">لم يتم اختبار الإرسال.</div></div>
+ <div class="bridge-box"><h3>✅ بديل الإرسال عند تعذّر التكامل</h3><p class="hint">إذا رفض مزود WaPilot المسار التجريبي، يمكن إرسال الحملات من لوحة WaPilot نفسها مؤقتًا. حسابك المتصل لا يعني تأكيد صلاحية مسار إرسال API الخارجي.</p><button class="btn good" type="button" id="openCampaignsWaPilot">↗ افتح حملات WaPilot</button></div><div class="bridge-box"><h3>القنوات المتاحة</h3><div class="bridge-tools"><button class="btn secondary" id="openWhatsAppWeb">↗ WhatsApp Web</button></div><p class="hint">WaPilot QR مربوط فقط بـWaPilot؛ Meta Official وSMS وTelegram لهم حسابات مستقلة. WhatsApp Web للإرسال اليدوي.</p><div id="providers"></div></div>
+ </div></section>
+</div></div><div class="foot">Campaign Manager V2.9 • تصميم RTL متجاوب • التخزين المحلي يعتمد على المتصفح والملف الحالي • الإرسال الآلي عبر WaPilot يتطلب تشغيل الخادم المحلي وإعداد API حقيقي وموافقات تواصل</div><div id="liveCampaignMini" class="cm-mini hidden" role="status" aria-live="off">
+ <div class="toolbar" style="margin:0"><b>📡 إرسال الحملة: <span id="miniCount">0 / 0</span></b><button type="button" id="miniStop" class="btn danger sm">إيقاف</button></div>
+ <div class="cm-meter"><div class="cm-fill" id="miniFill"></div></div>
+ <div class="muted" id="miniState">جاري التحضير...</div>
+</div>
+</main>
+<div class="backdrop hidden" id="modal"><div class="dialog"><div class="sectionline"><h3 id="modalTitle">تأكيد</h3><button class="btn secondary sm" id="modalClose">إغلاق</button></div><div class="modaltext" id="modalText"></div><div class="btnbar" style="margin-top:17px" id="modalActions"></div></div></div>

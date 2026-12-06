@@ -1,0 +1,8 @@
+# Your numbers, campaigns, WaPilot key and settings live here — never upload them
+data/
+# Generated on every start (contains a private local key)
+Campaign_Manager.html
+__pycache__/
+*.pyc
+*.tmp
+dev/out/
