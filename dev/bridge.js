@@ -41,7 +41,8 @@ async function refreshHealth(){
  if(!linked){el('tokenForm').classList.remove('hidden');el('connectEasy').classList.remove('hidden')}
  el('linkedInstance').textContent=H.instance||'—';el('linkedToken').textContent=H.token_hint||'—';
  el('textFormatLabel').textContent=H.text_format?'✅ متحددة: '+(H.text_label||H.text_format):'⚠ لسه ما اتكشفتش — هيستخدم طريقة النسخة القديمة (wapilot.net). الأفضل تعمل اكتشاف.';
- el('mediaFormatLabel').textContent=H.media_format?'✅ متحددة: '+(H.media_label||H.media_format)+(H.media_text_separate?' — والكلام في رسالة لوحده بعد الصورة':''):'❌ لسه ما اتكشفتش — لازم تعملها مرة واحدة قبل ما تبعت صور.';
+ const mk=H.media_kinds||{};
+ el('mediaFormatLabel').textContent=Object.keys(mk).length?`🖼 الصور: ${mk.image?'✅ '+mk.image:'⬜ لسه — اختار صورة واعمل اكتشاف'}\n🎬 الفيديو: ${mk.video?'✅ '+mk.video:'⬜ لسه — اختار فيديو واعمل اكتشاف (لو هتبعت فيديوهات)'}${H.media_text_separate?'\n(الكلام بيتبعت في رسالة لوحده بعد الصورة/الفيديو)':''}`:H.media_format?'✅ متحددة: '+(H.media_label||H.media_format)+(H.media_text_separate?' — والكلام في رسالة لوحده بعد الصورة':''):'❌ لسه ما اتكشفتش — لازم تعملها مرة واحدة قبل ما تبعت صور.';
  el('mediaFormatHint').textContent=H.media_format?'✅ إرسال الصور جاهز. الصورة اللي تختارها من الجهاز بتترفع مرة واحدة على catbox.moe علشان تبقى رابط مباشر (WaPilot بيحتاج رابط)، وبعدين كل الرسايل بتستخدم نفس الرابط.':'ℹ لإرسال صورة مع الكلام لازم مرة واحدة: «إعدادات الربط» ← «اكتشاف» جنب الصورة (بعد ما تختار الصورة هنا).';
  if(!pacingLoaded&&H.pacing){pacingLoaded=true;const p=H.pacing;el('pMin').value=p.min_delay;el('pMax').value=p.max_delay;el('pBreakEvery').value=p.break_every;el('pBreakMinutes').value=p.break_minutes;el('pDaily').value=p.daily_limit;
   el('cTextPath').value=H.custom_text_path||'';el('cTextTemplate').value=H.custom_text_template||'';el('cMediaPath').value=H.custom_media_path||'';el('cMediaTemplate').value=H.custom_media_template||'';el('cUseText').checked=H.text_format==='custom';el('cUseMedia').checked=H.media_format==='custom'}
@@ -49,13 +50,14 @@ async function refreshHealth(){
  return H;
 }
 let lastStatus=null;
+function mediaReadyFor(kind){return !!(H&&((H.media_kinds||{})[kind]||(H.media_format&&H.media_format!=='smart')))}
 function renderChecklist(){
  const rows=[];
  rows.push(H?'✅ السيرفر المحلي شغال — الأرقام والإعدادات بتتحفظ في فولدر data':'❌ السيرفر المحلي مش شغال — شغّل OPEN_CAMPAIGN_MANAGER.pyw');
  rows.push(H&&H.instance?'✅ حساب WaPilot مربوط: '+H.instance:'⬜ اربط حساب WaPilot (الخطوة 1)');
  rows.push(lastStatus===true?'✅ واتساب متصل':lastStatus===false?'❌ واتساب مش متصل — اعمل QR (الخطوة 2)':'⬜ افحص اتصال واتساب (الخطوة 2)');
  rows.push(H&&H.text_format?'✅ طريقة إرسال الكلام متحددة':'⚠ اكتشف طريقة إرسال الكلام (الخطوة 3) — مستحسن');
- rows.push(H&&H.media_format?'✅ طريقة إرسال الصور متحددة':'⬜ اكتشف طريقة إرسال الصور (الخطوة 3) — لو هتبعت صور');
+ rows.push(mediaReadyFor('image')?'✅ طريقة إرسال الصور متحددة':'⬜ اكتشف طريقة إرسال الصور (الخطوة 3) — لو هتبعت صور');if(H&&(H.media_kinds||{}).video)rows.push('✅ طريقة إرسال الفيديو متحددة');
  if(H)rows.push(`📊 اتبعت النهارده: ${fmt(H.sent_today)} من ${fmt(H.pacing.daily_limit)}`);
  el('settingsChecklist').replaceChildren(...rows.map(t=>{const d=document.createElement('div');d.textContent=t;return d}));
 }
@@ -111,7 +113,7 @@ async function detect(kind){
   catch(e){sendNotice('⚠ '+e.message);return modal('الاكتشاف وقف',e.message+(e.kind==='disconnected'?'\n\nاربط واتساب بالـQR الأول.':''))}
   if(!r.found){
    const tried=(r.tried||[]).map(t=>`#${t.number}: ${t.error}`).join('\n');
-   sendNotice('❌ ولا طريقة نجحت.\n'+tried);
+   sendNotice('❌ ولا طريقة نجحت. التفاصيل:\n'+tried);
    return modal('ما لقيناش طريقة شغالة',`${r.upload_error?'⚠ '+r.upload_error+'\n\n':''}WaPilot رفض كل الطرق المعروفة.\n${tried}\n\nالحل: افتح صفحة الـAPI في حسابك (app.wapilot.net/api-doc/v2) وخد سكرين شوت لجزء الإرسال${kind==='media'?' (Send Image / Media)':''}، واملا «الإعداد اليدوي» تحت، أو ابعت السكرين شوت للي بيساعدك.`);
   }
   sendNotice(`📤 WaPilot قبل الطريقة #${r.number} (${r.label}). شوف موبايلك.`);
@@ -164,7 +166,7 @@ el('sendAutomatic').onclick=()=>busy('sendAutomatic',async()=>{
  if(v.error){show('composeStatus','⚠ '+v.error);return modal('مش هينفع نبدأ',v.error)}
  if(bridgeBase===null||!(await refreshHealth()))return modal('السيرفر مش شغال','شغّل OPEN_CAMPAIGN_MANAGER.pyw (وسيب شباكه مفتوح) وبعدين افتح البرنامج من الرابط اللي بيفتحه أو من Campaign_Manager.html.');
  if(!H.configured||!H.instance){if(await ask('الحساب مش مربوط','لازم تربط حساب WaPilot الأول (مرة واحدة).',[{name:'روح لإعدادات الربط',value:1},{name:'إلغاء',secondary:true,value:0}]))goTab('settings');return}
- if(v.attachment&&!H.media_format){if(await ask('طريقة إرسال الصور مش متحددة','قبل أول حملة بصورة لازم تعمل «اكتشاف» الصورة على رقمك مرة واحدة من «إعدادات الربط» ← الخطوة 3.\nأو شيل الصورة وابعت كلام بس.',[{name:'روح لإعدادات الربط',value:1},{name:'إلغاء',secondary:true,value:0}]))goTab('settings');return}
+ if(v.attachment&&!mediaReadyFor(v.attachment.type)){if(await ask(v.attachment.type==='video'?'طريقة إرسال الفيديو مش متحددة':'طريقة إرسال الصور مش متحددة','قبل أول حملة بـ'+(v.attachment.type==='video'?'فيديو':'صورة')+' لازم تعمل «اكتشاف» على رقمك مرة واحدة من «إعدادات الربط» ← الخطوة 3 (وانت مختار نفس النوع).\nأو شيله وابعت كلام بس.',[{name:'روح لإعدادات الربط',value:1},{name:'إلغاء',secondary:true,value:0}]))goTab('settings');return}
  const st=await checkStatus(true);
  if(st===false){if(await ask('واتساب مش متصل','WaPilot بيقول إن رقمك مش متصل. اربطه بالـQR الأول وإلا كل الرسائل هتفشل.',[{name:'روح للـQR',value:1},{name:'إلغاء',secondary:true,value:0}]))goTab('settings');return}
  const tmpl=finalTemplate();
@@ -215,7 +217,7 @@ for(const id of AUTO_KEYS)el(id).addEventListener(id==='autoScope'?'change':'inp
 async function prechecks(attachment){
  if(bridgeBase===null||!(await refreshHealth())){modal('السيرفر مش شغال','شغّل OPEN_CAMPAIGN_MANAGER.pyw (وسيب شباكه مفتوح).');return false}
  if(!H.configured||!H.instance){if(await ask('الحساب مش مربوط','اربط حساب WaPilot الأول (مرة واحدة).',[{name:'روح لإعدادات الربط',value:1},{name:'إلغاء',secondary:true,value:0}]))goTab('settings');return false}
- if(attachment&&!H.media_format){if(await ask('طريقة إرسال الصور مش متحددة','اعمل «اكتشاف» الصورة مرة واحدة من «إعدادات الربط» ← الخطوة 3، أو شيل الصورة.',[{name:'روح لإعدادات الربط',value:1},{name:'إلغاء',secondary:true,value:0}]))goTab('settings');return false}
+ if(attachment&&!mediaReadyFor(attachment.type)){if(await ask('طريقة إرسال الصور مش متحددة','اعمل «اكتشاف» الصورة مرة واحدة من «إعدادات الربط» ← الخطوة 3، أو شيل الصورة.',[{name:'روح لإعدادات الربط',value:1},{name:'إلغاء',secondary:true,value:0}]))goTab('settings');return false}
  const st=await checkStatus(true);
  if(st===false){if(await ask('واتساب مش متصل','اربط الرقم بالـQR الأول.',[{name:'روح للـQR',value:1},{name:'إلغاء',secondary:true,value:0}]))goTab('settings');return false}
  return true;

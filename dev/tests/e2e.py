@@ -144,6 +144,7 @@ with sync_playwright() as p:
 print('ERRORS:', errors)
 print('provider requests:')
 print('media job files:', [ (json.loads(f.read_text()).get('url'), 'base64' in json.loads(f.read_text())) for f in (T/'app'/'data'/'media').glob('*.json')])
+print('saved spec:', json.loads((T/'app'/'data'/'config.json').read_text()).get('smart_media'))
 for line in (T / 'log.jsonl').read_text().splitlines():
     r = json.loads(line)
     if r['method'] == 'POST':

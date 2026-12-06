@@ -50,11 +50,21 @@ class H(BaseHTTPRequestHandler):
         n = int(self.headers.get('Content-Length') or 0)
         raw = self.rfile.read(n)
         if self.path == '/upload':  # fake catbox.moe
-            ok = b'name="reqtype"' in raw and b'name="fileToUpload"' in raw and (b'\x89PNG' in raw)
+            ok = b'name="reqtype"' in raw and b'name="fileToUpload"' in raw
             self.rec({'upload_bytes': len(raw), 'valid_multipart': ok})
-            out = (b'https://files.example.test/x1.png' if ok else b'bad')
+            out = ((b'https://files.example.test/x1.png' if b'\x89PNG' in raw else b'https://files.example.test/v1.mp4') if ok else b'bad')
             self.send_response(200); self.send_header('Content-Length', str(len(out))); self.end_headers(); self.wfile.write(out); return
-        body = json.loads(raw or b'{}')
+        ctype = self.headers.get('Content-Type', '')
+        if ctype.startswith('multipart/form-data'):
+            import re as _re
+            body = {}
+            for part in raw.split(b'--' + ctype.split('boundary=')[1].encode()):
+                m = _re.search(rb'name="([^"]+)"(?:; filename="([^"]*)")?', part)
+                if not m: continue
+                val = part.split(b'\r\n\r\n', 1)[1].rsplit(b'\r\n', 1)[0] if b'\r\n\r\n' in part else b''
+                body[m.group(1).decode()] = {'__file__': m.group(2).decode(), 'size': len(val), 'png': val[:4] == b'\x89PNG'} if m.group(2) is not None else val.decode('utf-8', 'replace')
+        else:
+            body = json.loads(raw or b'{}')
         self.rec(body)
         if self.headers.get('token') != TOKEN: return self.send(401, {'message': 'bad token'})
         legacy = self.server.server_port == 9002
@@ -69,7 +79,20 @@ class H(BaseHTTPRequestHandler):
             if chat.endswith('999'):
                 return self.send(422, {'message': 'number is not on whatsapp'})
             return self.send(200, {'success': True, 'data': {'id': 'MSG' + chat[-4:]}})
-        if self.path == '/api/v2/inst1/send-media' and not legacy:
+        # realistic WaPilot (from the operator's screenshots): send-media 404; others 422 until right fields
+        if self.path == '/api/v2/inst1/send-image' and not legacy:
+            img = body.get('image')
+            if not body.get('chat_id'): return self.send(422, {'message': 'Validation failed', 'errors': {'chat_id': ['The chat id field is required.']}})
+            if img is None: return self.send(422, {'message': 'Validation failed', 'errors': {'image': ['The image field is required.']}})
+            if not isinstance(img, dict): return self.send(422, {'message': 'Validation failed', 'errors': {'image': ['The image must be a file.']}})
+            if not img.get('png'): return self.send(422, {'message': 'Validation failed', 'errors': {'image': ['The image must be an image.']}})
+            return self.send(200, {'success': True, 'id': 'IMG1'})
+        if self.path == '/api/v2/inst1/send-video' and not legacy:
+            if not str(body.get('video_url', '')).startswith('https://'): return self.send(422, {'message': 'Validation failed', 'errors': {'video_url': ['The video url field is required.']}})
+            return self.send(200, {'success': True, 'id': 'VID1'})
+        if self.path == '/api/v2/inst1/send-file' and not legacy:
+            return self.send(422, {'message': 'Validation failed.'})
+        if self.path == '/api/v2/inst1/send-media' and False:
             # like WaPilot: needs media_type + https media_url + file_name; caption is ignored
             if not str(body.get('media_url', '')).startswith('https://') or not body.get('file_name') or body.get('media_type') not in ('image', 'video', 'document'):
                 return self.send(422, {'message': 'media_type, media_url (https) and file_name are required'})

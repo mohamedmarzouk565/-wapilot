@@ -70,7 +70,7 @@ active_job = None
 DEFAULT_PACING = {'min_delay': 45, 'max_delay': 90, 'break_every': 20, 'break_minutes': 10,
                   'daily_limit': 150, 'status_every': 10, 'start_hour': 0, 'end_hour': 24}
 MINUTE = max(1, int(os.environ.get('CM_MINUTE_SECONDS', '60')))  # tests can shrink a minute
-DEFAULT_CONFIG = {'token': '', 'instance': '', 'text_format': '', 'media_format': '', 'media_text_separate': False,
+DEFAULT_CONFIG = {'token': '', 'instance': '', 'text_format': '', 'media_format': '', 'media_text_separate': False, 'smart_media': {},
                   'custom_text_path': '', 'custom_text_template': '',
                   'custom_media_path': '', 'custom_media_template': '',
                   'pacing': dict(DEFAULT_PACING)}
@@ -168,14 +168,6 @@ ACCESS_KEY = access_key()
 
 
 # ---------------------------------------------------------------- WaPilot HTTP
-class ProviderError(Exception):
-    """kind: auth | rate | endpoint | recipient | network | response | disconnected"""
-    def __init__(self, kind, message, code=None):
-        super().__init__(message)
-        self.kind = kind
-        self.code = code
-
-
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None  # never forward the token to another address
@@ -184,33 +176,107 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _opener = urllib.request.build_opener(_NoRedirect)
 
 
+def _mask(t):
+    return re.sub(r'\d{9,15}', '•••', str(t))
+
+
+def parse_validation(raw):
+    """Field-level errors from a validation reply, as [(field, message)].
+    Handles {"errors": {"image": ["..."]}}, {"errors": [{"field": .., "message": ..}]}, ["image is required"], nested data."""
+    try:
+        obj = json.loads(raw.decode('utf-8')) if isinstance(raw, (bytes, bytearray)) else raw
+    except (ValueError, UnicodeDecodeError, AttributeError):
+        return []
+    out = []
+
+    def add(field, msg):
+        field = str(field or '').strip().split('.')[-1] if field else ''
+        msg = _mask(msg if isinstance(msg, str) else ' '.join(map(str, msg)) if isinstance(msg, list) else msg)[:160]
+        if not field:
+            m = re.search(r"(?:the |field |param(?:eter)? )?['\"`]?([A-Za-z_][A-Za-z0-9_]{1,40})['\"`]? (?:field |is |must |are |should |has )", msg, re.I)
+            field = m.group(1) if m else ''
+        if field and field.lower() not in ('the', 'this', 'validation', 'request', 'value', 'data', 'field'):
+            out.append((field, msg))
+
+    def walk(node, depth=0):
+        if depth > 4:
+            return
+        if isinstance(node, dict):
+            for key in ('errors', 'error', 'details', 'detail', 'validation', 'fields', 'data', 'message'):
+                v = node.get(key)
+                if isinstance(v, dict):
+                    if key in ('errors', 'details', 'validation', 'fields') or all(isinstance(x, (list, str)) for x in v.values()):
+                        for f, m in v.items():
+                            if isinstance(m, (list, str)):
+                                add(f, m)
+                    else:
+                        walk(v, depth + 1)
+                elif isinstance(v, list) and key in ('errors', 'details', 'detail', 'validation', 'fields', 'message'):
+                    for it in v:
+                        if isinstance(it, dict):
+                            f = it.get('field') or it.get('param') or it.get('path') or it.get('property') or it.get('key')
+                            if isinstance(it.get('loc'), list) and it['loc']:
+                                f = it['loc'][-1]
+                            add(f, it.get('message') or it.get('msg') or it.get('error') or '')
+                        elif isinstance(it, str):
+                            add('', it)
+        elif isinstance(node, list):
+            for it in node:
+                if isinstance(it, str):
+                    add('', it)
+    walk(obj)
+    seen, uniq = set(), []
+    for f, m in out:
+        if f not in seen:
+            seen.add(f)
+            uniq.append((f, m))
+    return uniq[:12]
+
+
 def short_reason(raw):
     try:
         obj = json.loads(raw.decode('utf-8'))
     except (ValueError, UnicodeDecodeError, AttributeError):
         return ''
+    base = ''
     if isinstance(obj, dict):
         for key in ('message', 'error', 'detail', 'msg', 'reason'):
             v = obj.get(key)
             if isinstance(v, str) and v.strip():
-                return re.sub(r'\d{9,15}', '•••', v.strip())[:160]
+                base = _mask(v.strip())[:160]
+                break
             if isinstance(v, dict):
                 for k2 in ('message', 'detail'):
                     if isinstance(v.get(k2), str):
-                        return re.sub(r'\d{9,15}', '•••', v[k2])[:160]
-    return ''
+                        base = _mask(v[k2])[:160]
+                        break
+                if base:
+                    break
+    fields = parse_validation(obj)
+    if fields:
+        base = (base + ' — ' if base else '') + ' | '.join(f'{f}: {m}' for f, m in fields[:4])
+    return base
 
 
-def http_json(method, url, payload=None, timeout=30):
+class ProviderError(Exception):
+    """kind: auth | rate | endpoint | recipient | network | response | disconnected"""
+    def __init__(self, kind, message, code=None, fields=None, detail=''):
+        super().__init__(message)
+        self.kind = kind
+        self.code = code
+        self.fields = fields or []
+        self.detail = detail
+
+
+def _auth_headers():
     with lock:
         token = config['token']
     if not token:
         raise ProviderError('auth', 'أدخل مفتاح WaPilot (Token) من تبويب «إعدادات الربط» أولًا')
-    data = json.dumps(payload, ensure_ascii=False).encode('utf-8') if payload is not None else None
-    headers = {'token': token, 'Authorization': 'Bearer ' + token, 'Accept': 'application/json'}
-    if data is not None:
-        headers['Content-Type'] = 'application/json'
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    return token, {'token': token, 'Authorization': 'Bearer ' + token, 'Accept': 'application/json'}
+
+
+def _exchange(req, timeout):
     try:
         with _opener.open(req, timeout=timeout) as resp:
             raw = resp.read(1024 * 1024)
@@ -218,10 +284,12 @@ def http_json(method, url, payload=None, timeout=30):
     except urllib.error.HTTPError as exc:
         body = b''
         try:
-            body = exc.read(4096)
+            body = exc.read(8192)
         except Exception:
             pass
         reason = short_reason(body)
+        fields = parse_validation(body)
+        detail = _mask(body[:400].decode('utf-8', 'replace'))
         c = exc.code
         suffix = f' — {reason}' if reason else ''
         if c in (301, 302, 303, 307, 308):
@@ -232,8 +300,8 @@ def http_json(method, url, payload=None, timeout=30):
             raise ProviderError('rate', 'WaPilot طلب تهدئة الإرسال (HTTP 429)', c) from None
         if c in (404, 405):
             raise ProviderError('endpoint', f'مسار الإرسال ده مش موجود عند WaPilot (HTTP {c}){suffix}', c) from None
-        if c in (400, 409, 422):
-            raise ProviderError('recipient', f'WaPilot رفض الرسالة (HTTP {c}){suffix}', c) from None
+        if c in (400, 409, 413, 415, 422):
+            raise ProviderError('recipient', f'WaPilot رفض الرسالة (HTTP {c}){suffix}', c, fields, detail) from None
         if c >= 500:
             raise ProviderError('network', f'خطأ مؤقت في سيرفر WaPilot (HTTP {c}){suffix}', c) from None
         raise ProviderError('response', f'رد غير متوقع من WaPilot (HTTP {c}){suffix}', c) from None
@@ -255,8 +323,25 @@ def http_json(method, url, payload=None, timeout=30):
                 raise ProviderError('disconnected', f'واتساب مش متصل في WaPilot — {reason}')
             if any(w in low for w in ('token', 'unauthor', 'subscription', 'expired', 'plan')):
                 raise ProviderError('auth', f'مشكلة في المفتاح أو الاشتراك — {reason}')
-            raise ProviderError('recipient', f'WaPilot رفض الرسالة — {reason}')
+            raise ProviderError('recipient', f'WaPilot رفض الرسالة — {reason}', None, parse_validation(raw),
+                                _mask(raw[:400].decode('utf-8', 'replace')))
     return result
+
+
+def http_json(method, url, payload=None, timeout=30):
+    token, headers = _auth_headers()
+    data = json.dumps(payload, ensure_ascii=False).encode('utf-8') if payload is not None else None
+    if data is not None:
+        headers['Content-Type'] = 'application/json'
+    return _exchange(urllib.request.Request(url, data=data, headers=headers, method=method), timeout)
+
+
+def http_multipart(url, fields, file_field, filename, mime, raw, timeout=120):
+    """POST a real file upload (multipart/form-data) — for accounts that want the picture itself, not a link."""
+    token, headers = _auth_headers()
+    body, ctype = _multipart({k: str(v) for k, v in fields.items()}, file_field, filename, mime, raw)
+    headers['Content-Type'] = ctype
+    return _exchange(urllib.request.Request(url, data=body, headers=headers, method='POST'), timeout)
 
 
 def api(method, path, payload=None):
@@ -489,6 +574,10 @@ def send_text(phone, message, fmt=None):
 
 
 def send_media(phone, message, att, fmt=None):
+    if fmt is None:
+        spec = smart_spec_for(att['type'])
+        if spec:
+            return smart_post(spec, phone, message, att)
     inst = instance_or_fail()
     with lock:
         token = config['token']
@@ -509,6 +598,197 @@ def send_media(phone, message, att, fmt=None):
         body = dict(body, token=token)
     url = f'{_host(host)}/api/v2/{urllib.parse.quote(inst)}/{suffix}'
     return http_json('POST', url, body, timeout=90)
+
+
+
+# ---------------------------------------------------------------- smart media detection
+# WaPilot accounts differ in field names for media. Instead of a fixed guess list, read the
+# validation reply ("image: The image field is required.") and fix the request step by step.
+SMART_PATHS = {'image': ['send-image', 'send-file', 'send-document', 'send-media'],
+               'video': ['send-video', 'send-file', 'send-document', 'send-media']}
+FILE_WORDS = ('must be a file', 'uploaded', 'must be an image', 'must be a video', 'mimes', 'file upload',
+              'must be a file of type', 'multipart', 'binary', 'upload a file', 'instance of uploadedfile')
+
+
+def guess_value(field):
+    f = field.lower()
+    if 'chat' in f or f in ('phone', 'number', 'to', 'recipient', 'jid', 'receiver', 'mobile', 'phone_number', 'wa_id'):
+        return '{chat}'
+    if 'caption' in f or f in ('text', 'message', 'body', 'msg', 'content', 'description'):
+        return '{caption}'
+    if 'mime' in f or f in ('content_type', 'contenttype'):
+        return '{mime}'
+    if f in ('file_name', 'filename', 'name', 'fname', 'document_name'):
+        return '{name}'
+    if 'base64' in f or f in ('b64', 'data'):
+        return '{b64}'
+    if 'type' in f:
+        return '{kind}'
+    if 'url' in f or 'link' in f or f in ('image', 'video', 'file', 'media', 'document', 'audio', 'path', 'source', 'src', 'attachment'):
+        return '{src}'
+    return None
+
+
+def smart_ctx(phone, message, att):
+    x = media_src(att)
+    return {'chat': chat_for(phone), 'caption': message, 'src': x['src'], 'b64': x['b64'], 'name': x['name'],
+            'mime': x['mime'] or ({'image': 'image/jpeg', 'video': 'video/mp4'}.get(att['type'], '')), 'kind': att['type']}
+
+
+def smart_fill(fields, ctx, token, host):
+    out = {}
+    for k, v in fields.items():
+        if isinstance(v, str):
+            for name, val in ctx.items():
+                v = v.replace('{' + name + '}', str(val))
+        out[k] = v
+    if host == 'legacy':
+        out.setdefault('token', token)
+    return out
+
+
+def smart_post(spec, phone, message, att):
+    inst = instance_or_fail()
+    with lock:
+        token = config['token']
+    ctx = smart_ctx(phone, message, att)
+    url = f"{_host(spec['host'])}/api/v2/{urllib.parse.quote(inst)}/{spec['path']}"
+    body = smart_fill(spec['fields'], ctx, token, spec['host'])
+    if spec.get('file_field'):
+        if not att.get('base64'):
+            raise ProviderError('recipient', 'الطريقة دي محتاجة الملف نفسه — اختار الصورة من الجهاز مش رابط')
+        return http_multipart(url, body, spec['file_field'], ctx['name'], ctx['mime'], base64.b64decode(att['base64']))
+    return http_json('POST', url, body, timeout=90)
+
+
+def smart_label(spec):
+    host = 'api.wapilot.net' if spec['host'] == 'api' else 'wapilot.net'
+    keys = list(spec['fields'].keys()) + ([spec['file_field'] + ' (ملف)'] if spec.get('file_field') else [])
+    return f"{host}/{spec['path']} — " + ', '.join(keys)
+
+
+def spec_uses(spec, token):
+    return any(isinstance(v, str) and token in v for v in spec['fields'].values())
+
+
+def _derive(spec, fields, has_file):
+    """New specs to try, learnt from field errors."""
+    out = []
+    flds = dict(spec['fields'])
+    file_field = spec.get('file_field')
+    changed = False
+    alt = []
+    for f, msg in fields:
+        low = msg.lower()
+        if any(w in low for w in FILE_WORDS) and has_file:
+            nf = {k: v for k, v in flds.items() if k != f and v not in ('{src}', '{b64}')}
+            out.append({**spec, 'fields': nf, 'file_field': f})
+            continue
+        if any(w in low for w in ('not allowed', 'prohibited', 'unexpected', 'not permitted', 'extra')) and f in flds:
+            flds.pop(f)
+            changed = True
+            continue
+        if f not in flds and f != file_field:
+            v = guess_value(f)
+            if v:
+                flds[f] = v
+                changed = True
+            continue
+        cur = flds.get(f)
+        if cur == '{src}':
+            alt.append({**spec, 'fields': {**flds, f: '{b64}'}})
+            if has_file:
+                nf = {k: v for k, v in flds.items() if k != f}
+                alt.append({**spec, 'fields': nf, 'file_field': f})
+        elif cur == '{chat}':
+            alt.append({**spec, 'fields': {**flds, f: '{chat}@c.us'}})
+        elif cur == '{kind}':
+            alt.append({**spec, 'fields': {**flds, f: '{mime}'}})
+    if changed:
+        out.insert(0, {**spec, 'fields': flds})
+    return out + alt
+
+
+def _battery(host, path, kind, has_file):
+    base = {'chat_id': '{chat}', 'caption': '{caption}'}
+    specs = []
+    for fld in ('url', 'media', 'media_url', 'link', 'file', 'file_url', kind, kind + '_url'):
+        specs.append({'host': host, 'path': path, 'fields': {**base, fld: '{src}'}})
+    specs.append({'host': host, 'path': path, 'fields': {**base, 'url': '{src}', 'mimetype': '{mime}', 'filename': '{name}'}})
+    specs.append({'host': host, 'path': path, 'fields': {'phone': '{chat}', 'message': '{caption}', 'url': '{src}'}})
+    if has_file:
+        for fld in ('file', kind, 'media'):
+            specs.append({'host': host, 'path': path, 'fields': dict(base), 'file_field': fld})
+    return specs
+
+
+def smart_try(host, path, phone, message, att, log):
+    """Returns a working spec, or None. Appends human-readable notes to log."""
+    kind = att['type']
+    has_file = bool(att.get('base64'))
+    queue = [{'host': host, 'path': path, 'fields': {'chat_id': '{chat}', 'caption': '{caption}', kind: '{src}'}}]
+    tried, battery_added, first = set(), False, True
+    for _ in range(18):
+        if not queue:
+            break
+        spec = queue.pop(0)
+        key = json.dumps(spec, sort_keys=True)
+        if key in tried:
+            continue
+        tried.add(key)
+        try:
+            smart_post(spec, phone, message, att)
+            return spec
+        except ProviderError as exc:
+            if exc.kind in ('auth', 'network', 'rate', 'disconnected'):
+                raise
+            if exc.kind == 'endpoint' and first:
+                log.append(f'{path}: مش موجود (404)')
+                return None
+            first = False
+            if exc.fields:
+                log.append(f'{path} [{", ".join(list(spec["fields"]) + ([spec["file_field"] + "(ملف)"] if spec.get("file_field") else []))}]: '
+                           + ' | '.join(f'{f}: {m}' for f, m in exc.fields[:3]))
+                queue[:0] = _derive(spec, exc.fields, has_file)
+            else:
+                log.append(f'{path} [{", ".join(spec["fields"])}]: {exc}' + (f' — {exc.detail[:140]}' if exc.detail and exc.detail not in str(exc) else ''))
+                if not battery_added:
+                    queue += _battery(host, path, kind, has_file)
+                    battery_added = True
+    return None
+
+
+def smart_spec_for(kind):
+    with lock:
+        sm = config.get('smart_media') or {}
+        return sm.get(kind)
+
+
+def media_ready(kind):
+    with lock:
+        return bool(smart_spec_for(kind) or config.get('media_format'))
+
+
+def media_needs_link(att):
+    spec = smart_spec_for(att['type']) if att else None
+    if spec:
+        return spec_uses(spec, '{src}') and not att.get('url')
+    with lock:
+        mf = config.get('media_format') or ''
+    return needs_link(mf)
+
+
+def media_needs_data(att):
+    """Keep the file bytes in the campaign (upload / base64 methods)."""
+    spec = smart_spec_for(att['type']) if att else None
+    if spec:
+        return bool(spec.get('file_field')) or spec_uses(spec, '{b64}')
+    with lock:
+        mf = config.get('media_format') or ''
+    return mf == 'custom' or not needs_link(mf)
+
+
+pending_smart = {}
 
 
 def deliver(phone, message, att=None):
@@ -1304,7 +1584,8 @@ class Handler(BaseHTTPRequestHandler):
             return {'version': VERSION, 'configured': bool(c['token']), 'instance': c['instance'],
                     'token_hint': ('••••••' + c['token'][-4:]) if c['token'] else '',
                     'text_format': c.get('text_format') or '', 'text_label': TEXT_LABELS.get(c.get('text_format') or '', 'custom' if c.get('text_format') == 'custom' else ''),
-                    'media_format': c.get('media_format') or '', 'media_text_separate': bool(c.get('media_text_separate')), 'media_label': media_label(c.get('media_format')) if c.get('media_format') not in ('', 'custom') else c.get('media_format') or '',
+                    'media_format': c.get('media_format') or ('smart' if c.get('smart_media') else ''), 'media_text_separate': bool(c.get('media_text_separate')),
+                    'media_kinds': {k: smart_label(v) for k, v in (c.get('smart_media') or {}).items()}, 'media_label': media_label(c.get('media_format')) if c.get('media_format') not in ('', 'custom') else c.get('media_format') or '',
                     'pacing': c['pacing'], 'sent_today': sent_today(), 'active_job': active_job,
                     'custom_text_path': c.get('custom_text_path', ''), 'custom_text_template': c.get('custom_text_template', ''),
                     'custom_media_path': c.get('custom_media_path', ''), 'custom_media_template': c.get('custom_media_template', '')}
@@ -1422,6 +1703,11 @@ class Handler(BaseHTTPRequestHandler):
                 with lock:
                     if kind == 'text' and fid in TEXT_FORMATS:
                         config['text_format'] = fid
+                    elif kind == 'media' and fid.startswith('smart:') and fid[6:] in pending_smart:
+                        sm = dict(config.get('smart_media') or {})
+                        sm[fid[6:]] = pending_smart.pop(fid[6:])
+                        config['smart_media'] = sm
+                        config['media_text_separate'] = b.get('text_separate') is True
                     elif kind == 'media' and media_format(fid):
                         config['media_format'] = fid
                         config['media_text_separate'] = b.get('text_separate') is True
@@ -1434,6 +1720,7 @@ class Handler(BaseHTTPRequestHandler):
                     config['text_format' if b.get('kind') == 'text' else 'media_format'] = ''
                     if b.get('kind') != 'text':
                         config['media_text_separate'] = False
+                        config['smart_media'] = {}
                     save_config()
                 return self.respond(200, {'ok': True})
             if path == '/bridge/test':
@@ -1448,7 +1735,7 @@ class Handler(BaseHTTPRequestHandler):
                     mf = config.get('media_format') or ''
                 if att:
                     lib_remember('', att)
-                if att and needs_link(mf):
+                if att and media_needs_link(att):
                     att = host_attachment(att)
                 deliver(phone, msg, att)
                 return self.respond(200, {'ok': True})
@@ -1515,25 +1802,9 @@ class Handler(BaseHTTPRequestHandler):
             order = TEXT_ORDER
             att = None
         elif kind == 'media':
-            att = read_attachment(b.get('attachment'))
-            if not att:
-                raise ValueError('اختار صورة أو حط رابط صورة في تبويب «إنشاء حملة» الأول')
-            upload_note = ''
-            if not att.get('url'):
-                try:
-                    att = host_attachment(att)
-                except ValueError as exc:
-                    upload_note = str(exc)
-            with lock:
-                tf = config.get('text_format') or ''
-            first = 'legacy' if tf.startswith('legacy') else 'api'
-            order = media_formats_for([first, 'api' if first == 'legacy' else 'legacy'])
-            if att['type'] == 'video':
-                order = [o for o in order if not o.endswith(':image_b64')]
+            return self.detect_media(b, phone, start)
         else:
             raise ValueError('نوع غير معروف')
-        if kind == 'media' and not att.get('url'):
-            order = [o for o in order if o.endswith(':image_b64')]  # no link available: only raw upload can work
         for idx in range(start, len(order)):
             fid = order[idx]
             n = idx + 1
@@ -1556,6 +1827,35 @@ class Handler(BaseHTTPRequestHandler):
             out['upload_error'] = upload_note
         return out
 
+    def detect_media(self, b, phone, start):
+        att = read_attachment(b.get('attachment'))
+        if not att:
+            raise ValueError('اختار صورة أو فيديو في تبويب «إنشاء حملة» الأول')
+        upload_note = ''
+        if not att.get('url'):
+            try:
+                att = host_attachment(att)       # keeps the file bytes too, for upload-style methods
+            except ValueError as exc:
+                upload_note = str(exc)
+        with lock:
+            tf = config.get('text_format') or ''
+        hosts = ['legacy', 'api'] if tf.startswith('legacy') else ['api', 'legacy']
+        steps = [(h, path) for h in hosts for path in SMART_PATHS[att['type']]]
+        log = []
+        base_msg = b.get('message') or 'تجربة Campaign Manager'
+        for idx in range(start, len(steps)):
+            host, path = steps[idx]
+            spec = smart_try(host, path, phone, f'{base_msg} (#{idx + 1})', att, log)
+            if spec:
+                pending_smart[att['type']] = spec
+                return {'found': True, 'id': 'smart:' + att['type'], 'label': smart_label(spec), 'number': idx + 1,
+                        'next': idx + 1, 'total': len(steps), 'tried': [{'number': i + 1, 'error': t} for i, t in enumerate(log)],
+                        'media_link': att.get('url', '')}
+        out = {'found': False, 'total': len(steps), 'tried': [{'number': i + 1, 'error': t} for i, t in enumerate(log)]}
+        if upload_note:
+            out['upload_error'] = upload_note
+        return out
+
     def new_campaign(self, b):
         with lock:
             if active_job:
@@ -1568,15 +1868,14 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError('اكتب نص الرسالة')
         att = read_attachment(b.get('attachment'))
         lib_remember(text, att, str(b.get('name') or ''))
-        with lock:
-            if att and not config.get('media_format'):
-                raise ValueError('لسه ما اتحددتش طريقة إرسال الصور. من «إعدادات الربط» اعمل «اكتشاف طريقة إرسال الصورة» على رقمك مرة واحدة.')
-            instance_or_fail()
-            mf = config.get('media_format') or ''
-        if att and needs_link(mf):
+        if att and not media_ready(att['type']):
+            what = 'الفيديو' if att['type'] == 'video' else 'الصور'
+            raise ValueError(f'لسه ما اتحددتش طريقة إرسال {what}. من «إعدادات الربط» اعمل «اكتشاف» جنب الصورة/الفيديو على رقمك مرة واحدة (بنفس نوع الملف).')
+        instance_or_fail()
+        if att and media_needs_link(att):
             att = host_attachment(att)          # upload once — not 16 MB with every message
-            if mf != 'custom':
-                att.pop('base64', None)
+        if att and att.get('url') and not media_needs_data(att):
+            att.pop('base64', None)
         recipients, seen = [], set()
         for r in rows:
             if not isinstance(r, dict):
