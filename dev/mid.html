@@ -24,7 +24,8 @@
 <div class="two"><div class="field"><label for="campaignName">اسم الحملة</label><input id="campaignName" placeholder="مثال: عمرة رجب — 15 يوم"></div>
 <div class="field"><label for="templateSelect">قوالب جاهزة (عمرة / حج)</label><select id="templateSelect"><option value="">— اختار قالب أو اكتب رسالتك —</option></select></div></div>
 <div class="field"><label for="messageText">نص الرسالة — اكتب {name} مكان اسم العميل</label><textarea id="messageText" style="min-height:150px" placeholder="أهلًا {name}، يسعدنا نبلغك بعرض عمرة..."></textarea>
-<div class="hint" id="messageCount"></div></div>
+<div class="hint" id="messageCount"></div>
+<div class="lib-suggest hidden" id="libSuggest"></div></div>
 <label class="hint switchline"><input type="checkbox" id="addOptout" checked> أضف في آخر الرسالة: «لو مش حابب تستقبل عروضنا ابعت كلمة إيقاف» (بيقلل البلاغات والحظر)</label>
 
 <div class="step-title"><span class="step-no">3</span> صورة أو فيديو مع الرسالة (اختياري)</div>
@@ -87,6 +88,18 @@
   <div class="foot">«اتبعتت» = WaPilot استلم الرسالة وقبلها. التأكيد النهائي إنها وصلت بيظهر عندك في واتساب نفسه.</div>
 </section>
 <div id="composeStatus" class="status"></div>
+</div></section>
+
+<section id="tab-library" class="hidden"><div class="card">
+ <div class="sectionline"><h3>📚 المحفوظات</h3><span class="badge" id="libCount">—</span></div>
+ <p class="hint">كل رسالة وصورة وفيديو بتبعتهم بيتحفظوا هنا لوحدهم. تقدر تنسخ أي حاجة وتلصقها في أي مكان، أو تنزّلها، أو تستخدمها في حملة جديدة بضغطة.</p>
+ <div class="lib-toolbar">
+  <div class="seg" id="libFilter"><button type="button" data-f="all" class="active">الكل</button><button type="button" data-f="text">✉ رسايل</button><button type="button" data-f="image">🖼 صور</button><button type="button" data-f="video">🎬 فيديوهات</button></div>
+  <input id="libSearch" type="search" placeholder="🔎 دوّر في المحفوظات...">
+  <button type="button" class="btn secondary sm" id="libSaveCurrent">💾 احفظ الرسالة اللي في «إنشاء حملة»</button>
+  <label class="btn secondary sm" for="libUpload">➕ ضيف صور/فيديوهات</label><input type="file" id="libUpload" accept="image/*,video/*" multiple class="hidden">
+ </div>
+ <div id="libGrid" class="lib-grid"></div>
 </div></section>
 
 <section id="tab-campaigns" class="hidden"><div class="card"><h3>📡 حملات الإرسال على السيرفر</h3><p class="hint">كل حملة بتتحفظ خطوة بخطوة. لو البرنامج أو النت أو واتساب فصل، ارجع هنا واضغط «استكمال» وهيكمّل من نفس المكان.</p>

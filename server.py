@@ -54,6 +54,8 @@ STORE_FILE = DATA / 'store.json'
 STATS_FILE = DATA / 'daily_stats.json'
 KEY_FILE = DATA / 'key.txt'
 HOSTED_FILE = DATA / 'hosted_media.json'
+LIB_DIR = DATA / 'library'
+LIB_FILE = LIB_DIR / 'library.json'
 # WaPilot fetches media from a public link, so a picked/pasted file is uploaded once to a free file host.
 UPLOAD_HOSTS = [h for h in os.environ.get('CM_UPLOAD_HOSTS', 'https://catbox.moe/user/api.php|https://litterbox.catbox.moe/resources/internals/api.php').split('|') if h]
 MAX_MEDIA = 16 * 1024 * 1024
@@ -76,7 +78,7 @@ DEFAULT_CONFIG = {'token': '', 'instance': '', 'text_format': '', 'media_format'
 
 # ---------------------------------------------------------------- storage helpers
 def ensure_dirs():
-    for d in (DATA, JOBS_DIR, MEDIA_DIR):
+    for d in (DATA, JOBS_DIR, MEDIA_DIR, LIB_DIR):
         d.mkdir(parents=True, exist_ok=True)
 
 
@@ -522,6 +524,102 @@ def deliver(phone, message, att=None):
 
 
 
+
+# ---------------------------------------------------------------- saved library (messages, images, videos)
+EXT_BY_MIME = {'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif',
+               'video/mp4': '.mp4', 'video/3gpp': '.3gp', 'video/quicktime': '.mov', 'video/webm': '.webm'}
+
+
+def lib_load():
+    items = read_json(LIB_FILE, [])
+    return items if isinstance(items, list) else []
+
+
+def lib_save(items):
+    write_json(LIB_FILE, items[:5000])
+
+
+def lib_public(item):
+    return {k: item.get(k) for k in ('id', 'type', 'text', 'name', 'mime', 'url', 'created', 'used', 'last_used', 'size', 'title')}
+
+
+def lib_add_text(text, title=''):
+    text = (text or '').strip()
+    if not text:
+        return None
+    key = hashlib.sha256(text.encode('utf-8')).hexdigest()
+    now = int(time.time() * 1000)
+    with lock:
+        items = lib_load()
+        for it in items:
+            if it.get('type') == 'text' and it.get('sha') == key:
+                it['used'] = int(it.get('used') or 0) + 1
+                it['last_used'] = now
+                if title and not it.get('title'):
+                    it['title'] = title[:80]
+                lib_save(items)
+                return it
+        it = {'id': uuid.uuid4().hex, 'type': 'text', 'text': text[:4000], 'sha': key, 'created': now,
+              'used': 1, 'last_used': now, 'title': (title or '')[:80]}
+        items.insert(0, it)
+        lib_save(items)
+        return it
+
+
+def lib_add_media(att, title=''):
+    """Keep a copy of a picture/video in data/library (once per file)."""
+    if not att:
+        return None
+    now = int(time.time() * 1000)
+    if att.get('base64'):
+        raw = base64.b64decode(att['base64'])
+        key = hashlib.sha256(raw).hexdigest()
+    else:
+        raw, key = None, hashlib.sha256(att['url'].encode('utf-8')).hexdigest()
+    with lock:
+        items = lib_load()
+        for it in items:
+            if it.get('sha') == key and it.get('type') in ('image', 'video'):
+                it['used'] = int(it.get('used') or 0) + 1
+                it['last_used'] = now
+                if att.get('url') and att['url'].startswith('https://') and not it.get('url'):
+                    it['url'] = att['url']
+                lib_save(items)
+                return it
+        it = {'id': uuid.uuid4().hex, 'type': att['type'], 'sha': key, 'name': att.get('name') or 'file',
+              'mime': att.get('mime') or '', 'created': now, 'used': 1, 'last_used': now, 'title': (title or '')[:80],
+              'url': att.get('url') if str(att.get('url', '')).startswith('https://') else ''}
+        if raw is not None:
+            fname = it['id'] + EXT_BY_MIME.get(it['mime'], '')
+            (LIB_DIR / fname).write_bytes(raw)
+            it['file'] = fname
+            it['size'] = len(raw)
+        items.insert(0, it)
+        lib_save(items)
+        return it
+
+
+def lib_note_link(sha, link):
+    with lock:
+        items = lib_load()
+        changed = False
+        for it in items:
+            if it.get('sha') == sha and not it.get('url'):
+                it['url'] = link
+                changed = True
+        if changed:
+            lib_save(items)
+
+
+def lib_remember(message, att, title=''):
+    """Called for every real send (campaign / test): never let a saved copy break sending."""
+    try:
+        lib_add_text(message, title)
+        if att:
+            lib_add_media(att, title)
+    except Exception:
+        pass
+
 # ---------------------------------------------------------------- numbers from WhatsApp chats
 CHAT_PATHS = ['/{inst}/chats', '/{inst}/contacts', '/instances/{inst}/chats', '/instances/{inst}/contacts',
               '/{inst}/get-chats', '/{inst}/get-contacts']
@@ -726,6 +824,7 @@ def host_attachment(att):
                     known = read_json(HOSTED_FILE, {})
                     known[key] = link
                     write_json(HOSTED_FILE, known)
+                lib_note_link(key, link)
             return dict(att, url=link)
         errors.append(f'{urllib.parse.urlsplit(host).hostname}: رد غير متوقع')
     raise ValueError('ما قدرناش نرفع الصورة علشان نعملها رابط يقدر WaPilot يفتحه (' + '، '.join(errors) +
@@ -1122,10 +1221,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/bridge/ping':
             # Harmless: lets the launcher detect an already-running copy.
             return self.respond(200, {'app': 'campaign-manager', 'version': VERSION})
+        q = urllib.parse.parse_qs(parts.query)
+        if path == '/bridge/library/file':
+            return self.serve_library_file(q)
         if not self.authorized():
             return self.respond(403, {'error': 'طلب غير مصرح به'})
-        q = urllib.parse.parse_qs(parts.query)
         try:
+            if path == '/bridge/library':
+                return self.respond(200, {'items': [lib_public(i) for i in lib_load()]})
             if path == '/bridge/health':
                 return self.respond(200, self.health())
             if path == '/bridge/store':
@@ -1158,6 +1261,29 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as exc:
             return self.fail(exc)
         return self.respond(404, {'error': 'Not Found'})
+
+    def serve_library_file(self, q):
+        same = self.headers.get('Sec-Fetch-Site', '') in ('same-origin', 'none') and self.origin_kind() == 'same'
+        keyed = secrets.compare_digest((q.get('key') or [''])[0], ACCESS_KEY)
+        if not (same or keyed):
+            return self.respond(403, {'error': 'طلب غير مصرح به'})
+        iid = (q.get('id') or [''])[0]
+        item = next((i for i in lib_load() if i.get('id') == iid and i.get('file')), None)
+        path = (LIB_DIR / item['file']) if item else None
+        if not path or not path.is_file() or path.parent != LIB_DIR:
+            return self.respond(404, {'error': 'الملف مش موجود'})
+        data = path.read_bytes()
+        self.send_response(200)
+        self.send_header('Content-Type', item.get('mime') or 'application/octet-stream')
+        self.send_header('Content-Length', str(len(data)))
+        self.send_header('Cache-Control', 'private, max-age=86400')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        if (q.get('download') or [''])[0] == '1':
+            safe = re.sub(r'[^A-Za-z0-9._-]', '_', item.get('name') or 'file')
+            self.send_header('Content-Disposition', f'attachment; filename="{safe}"')
+        self.cors()
+        self.end_headers()
+        self.wfile.write(data)
 
     def serve_page(self):
         if not TEMPLATE.exists():
@@ -1192,6 +1318,42 @@ class Handler(BaseHTTPRequestHandler):
             b = self.body()
             if path == '/bridge/store':
                 return self.respond(200, {'ok': True, 'updated': save_store(b)})
+            if path == '/bridge/library/add':
+                title = str(b.get('title') or '')
+                it = None
+                if b.get('text'):
+                    it = lib_add_text(str(b['text']), title)
+                if b.get('attachment'):
+                    it = lib_add_media(read_attachment(b['attachment']), title)
+                if not it:
+                    raise ValueError('مفيش حاجة تتحفظ')
+                return self.respond(200, {'item': lib_public(it)})
+            if path == '/bridge/library/delete':
+                iid = str(b.get('id') or '')
+                with lock:
+                    items = lib_load()
+                    keep = []
+                    for it in items:
+                        if it.get('id') == iid:
+                            if it.get('file'):
+                                try:
+                                    (LIB_DIR / it['file']).unlink()
+                                except OSError:
+                                    pass
+                            continue
+                        keep.append(it)
+                    lib_save(keep)
+                return self.respond(200, {'ok': True})
+            if path == '/bridge/library/use':
+                iid = str(b.get('id') or '')
+                with lock:
+                    items = lib_load()
+                    for it in items:
+                        if it.get('id') == iid:
+                            it['used'] = int(it.get('used') or 0) + 1
+                            it['last_used'] = int(time.time() * 1000)
+                    lib_save(items)
+                return self.respond(200, {'ok': True})
             if path == '/bridge/setup':
                 token = str(b.get('token') or '').strip()
                 if token:
@@ -1284,6 +1446,8 @@ class Handler(BaseHTTPRequestHandler):
                 att = read_attachment(b.get('attachment'))
                 with lock:
                     mf = config.get('media_format') or ''
+                if att:
+                    lib_remember('', att)
                 if att and needs_link(mf):
                     att = host_attachment(att)
                 deliver(phone, msg, att)
@@ -1403,6 +1567,7 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(text, str) or not text.strip() or len(text) > 4000:
             raise ValueError('اكتب نص الرسالة')
         att = read_attachment(b.get('attachment'))
+        lib_remember(text, att, str(b.get('name') or ''))
         with lock:
             if att and not config.get('media_format'):
                 raise ValueError('لسه ما اتحددتش طريقة إرسال الصور. من «إعدادات الربط» اعمل «اكتشاف طريقة إرسال الصورة» على رقمك مرة واحدة.')

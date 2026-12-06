@@ -172,7 +172,7 @@ el('sendAutomatic').onclick=()=>busy('sendAutomatic',async()=>{
  const p=pacing();const n=v.ok.length;
  const name=el('campaignName').value.trim()||('حملة '+new Date().toLocaleDateString('en-GB'));
  try{
-  show('composeStatus',v.attachment&&v.attachment.file?'⏳ بيرفع الصورة/الفيديو مرة واحدة علشان تبقى رابط، وبيجهّز الحملة...':'⏳ بيجهّز الحملة...');
+  show('composeStatus',v.attachment&&v.attachment.file?'⏳ بيرفع الصورة/الفيديو مرة واحدة علشان تبقى رابط، وبيجهّز الحملة...':'⏳ بيجهّز الحملة...');setTimeout(refreshLibrary,4000);
   const r=await bridgeReq('/bridge/campaign',{name,message:tmpl,pacing:p,attachment:await attachmentPayload(v.attachment),recipients:v.ok.map(x=>({phone:x.phone,name:x.name||'',consent:x.consent}))},{timeout:180000});
   campaigns.unshift({id:'CMP-'+Date.now(),name,channel:'wapilot',message:tmpl,attachment:attachmentSummary(v.attachment),date:new Date().toISOString(),recipients:v.ok.map(x=>x.phone),status:'بدأت',job_id:r.job_id});campaignsSave();renderCampaigns();
   show('composeStatus',`✅ الحملة بدأت لـ ${fmt(n)} رقم${v.excluded?` (اتشال ${fmt(v.excluded)} طالبين إيقاف)`:''} — الوقت المتوقع ${duration(estimateSeconds(Math.min(n,p.daily_limit),p))}. العدّاد تحت، وتقدر تقفل الصفحة؛ الإرسال شغال طول ما شباك البرنامج مفتوح.`);
@@ -231,7 +231,7 @@ el('autoStartBtn').onclick=()=>busy('autoStartBtn',async()=>{
  const a=autoSettings(),p=pacing();
  const name='🤖 '+(el('campaignName').value.trim()||'إرسال تلقائي '+new Date().toLocaleDateString('en-GB'));
  try{
-  show('composeStatus',attachment&&attachment.file?'⏳ بيرفع الصورة وبيجهّز الإرسال التلقائي...':'⏳ بيجهّز الإرسال التلقائي...');
+  show('composeStatus',attachment&&attachment.file?'⏳ بيرفع الصورة وبيجهّز الإرسال التلقائي...':'⏳ بيجهّز الإرسال التلقائي...');setTimeout(refreshLibrary,4000);
   const r=await bridgeReq('/bridge/campaign',{auto:true,name,message:tmpl,attachment:await attachmentPayload(attachment),
    pacing:{min_delay:p.min_delay,max_delay:p.max_delay,break_every:a.batch,break_minutes:a.gap,daily_limit:a.daily,start_hour:a.start,end_hour:a.end},
    recipients:pool.map(x=>({phone:x.phone,name:x.name||'',consent:x.consent}))},{timeout:180000});
@@ -242,6 +242,101 @@ el('autoStartBtn').onclick=()=>busy('autoStartBtn',async()=>{
 });
 el('autoStopBtn').onclick=async()=>{if(!lastDrawn)return;if(await ask('إيقاف الإرسال التلقائي؟','هيوقف بعد الرسالة اللي بتتبعت دلوقتي. تقدر تكمّل بعدين من نفس المكان بزرار «استكمال الإرسال التلقائي».',[{name:'⏹ أوقفه',value:1},{name:'لأ',secondary:true,value:0}]))jobAction('/bridge/pause',lastDrawn.id)};
 el('autoResumeBtn').onclick=()=>busy('autoResumeBtn',async()=>{if(!lastDrawn)return;if(!(await prechecks(null)))return;jobAction('/bridge/resume',lastDrawn.id)});
+
+
+/* ---------- 📚 saved library: every sent message / picture / video, ready to copy or reuse ---------- */
+let LIB=[],libFilter='all';
+function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.append(d);setTimeout(()=>d.remove(),2600)}
+function libFileUrl(it,download){return (bridgeBase||'')+'/bridge/library/file?id='+encodeURIComponent(it.id)+(download?'&download=1':'')+(!viaServer&&CM_BR?'&key='+encodeURIComponent(CM_BR.key):'')}
+async function copyText(t){
+ try{await navigator.clipboard.writeText(t);return true}catch{}
+ const ta=document.createElement('textarea');ta.value=t;ta.style.position='fixed';ta.style.opacity='0';document.body.append(ta);ta.select();let ok=false;try{ok=document.execCommand('copy')}catch{}ta.remove();return ok;
+}
+async function libBlob(it){const r=await fetch(libFileUrl(it));if(!r.ok)throw Error('الملف مش موجود');return r.blob()}
+async function toPng(blob){
+ if(blob.type==='image/png')return blob;
+ const img=await createImageBitmap(blob);const c=document.createElement('canvas');c.width=img.width;c.height=img.height;c.getContext('2d').drawImage(img,0,0);
+ return await new Promise(res=>c.toBlob(res,'image/png'));
+}
+async function libCopy(it){
+ if(it.type==='text'){toast(await copyText(it.text)?'📋 اتنسخت الرسالة — الصقها بـ Ctrl+V':'⚠ ما قدرناش ننسخ، علّم على النص وانسخه بإيدك');return}
+ if(it.type==='image'&&it.file!==false){
+  try{const png=await toPng(await libBlob(it));await navigator.clipboard.write([new ClipboardItem({'image/png':png})]);toast('📋 اتنسخت الصورة — الصقها بـ Ctrl+V في واتساب أو أي مكان');return}
+  catch(e){if(it.url&&await copyText(it.url)){toast('📋 اتنسخ رابط الصورة');return}toast('⚠ المتصفح ما سمحش بنسخ الصورة — استخدم «تنزيل»');return}
+ }
+ if(it.url){toast(await copyText(it.url)?'📋 اتنسخ رابط الفيديو (المتصفحات مش بتسمح بنسخ ملف الفيديو نفسه) — أو استخدم «تنزيل»':'⚠ ما قدرناش ننسخ');return}
+ toast('ℹ المتصفحات مش بتسمح بنسخ الفيديو نفسه — دوس «تنزيل» وابعته كملف');
+}
+async function libUse(it){
+ if(it.type==='text'){
+  const apply=()=>{el('messageText').value=it.text;if(it.title&&!el('campaignName').value.trim())el('campaignName').value=it.title;updatePreview();goTab('compose');setTimeout(()=>el('messageText').focus(),200);toast('✉ الرسالة اتحطت في «إنشاء حملة»')};
+  if(el('messageText').value.trim()&&el('messageText').value.trim()!==it.text.trim()){const ok=await ask('استبدال الرسالة؟','الرسالة اللي في «إنشاء حملة» هتتبدل بالرسالة دي.',[{name:'استبدال',value:1},{name:'إلغاء',secondary:true,value:0}]);if(!ok)return}
+  apply();
+ }else{
+  try{
+   if(it.size){const blob=await libBlob(it);chooseAttachmentFile(new File([blob],it.name||('file'+(it.type==='image'?'.jpg':'.mp4')),{type:it.mime||blob.type}))}
+   else if(it.url){chooseAttachmentFile(null);el('attachmentType').value=it.type;el('attachmentLink').classList.remove('hidden');el('attachmentUrl').value=it.url;updatePreview()}
+   goTab('compose');setTimeout(()=>el('composeAttachment').scrollIntoView({behavior:'smooth',block:'center'}),200);toast((it.type==='image'?'🖼 الصورة':'🎬 الفيديو')+' اتحط في «إنشاء حملة»');
+  }catch(e){return modal('مش هينفع',e.message)}
+ }
+ bridgeReq('/bridge/library/use',{id:it.id}).catch(()=>{});
+}
+function libCard(it){
+ const d=document.createElement('div');d.className='lib-card';
+ const when=new Date(it.last_used||it.created).toLocaleDateString('en-GB');
+ const meta=document.createElement('div');meta.className='lib-meta';
+ meta.textContent=(it.type==='text'?'✉ رسالة':it.type==='image'?'🖼 صورة':'🎬 فيديو')+` · اتبعتت ${fmt(it.used||1)} مرة · آخر مرة ${when}`;
+ if(it.title){const t=document.createElement('div');t.className='lib-title';t.textContent=it.title;d.append(t)}
+ d.append(meta);
+ if(it.type==='text'){const t=document.createElement('div');t.className='lib-text';t.textContent=it.text;d.append(t)}
+ else if(it.size||it.url){const m=document.createElement(it.type==='image'?'img':'video');m.className='lib-thumb';m.src=it.size?libFileUrl(it):it.url;if(it.type==='image'){m.loading='lazy';m.alt=it.name||''}else{m.controls=true;m.preload='metadata'}d.append(m)}
+ const bar=document.createElement('div');bar.className='btnbar';
+ const btn=(label,cls,fn)=>{const b=document.createElement('button');b.type='button';b.className='btn sm '+cls;b.textContent=label;b.onclick=fn;bar.append(b)};
+ btn('📋 نسخ','good',()=>libCopy(it));
+ btn(it.type==='text'?'✉ استخدمها':'📎 استخدمه في حملة','secondary',()=>libUse(it));
+ if(it.size)btn('⬇ تنزيل','secondary',()=>{const a=document.createElement('a');a.href=libFileUrl(it,true);a.download=it.name||'file';document.body.append(a);a.click();a.remove()});
+ btn('🗑','danger',async()=>{if(await ask('حذف من المحفوظات؟','هيتشال من المحفوظات بس — مش هيأثر على أي حاجة اتبعتت.',[{name:'احذف',value:1},{name:'إلغاء',secondary:true,value:0}])){await bridgeReq('/bridge/library/delete',{id:it.id});refreshLibrary()}});
+ d.append(bar);return d;
+}
+function renderLibrary(){
+ const q=cmNormalizeQuery(el('libSearch').value||'');
+ const list=LIB.filter(it=>(libFilter==='all'||it.type===libFilter)&&(!q||cmNormalizeQuery((it.text||'')+' '+(it.title||'')+' '+(it.name||'')).includes(q)));
+ const n={text:0,image:0,video:0};for(const it of LIB)n[it.type]=(n[it.type]||0)+1;
+ el('libCount').textContent=`${fmt(n.text)} رسالة · ${fmt(n.image)} صورة · ${fmt(n.video)} فيديو`;
+ const grid=el('libGrid');grid.replaceChildren();
+ if(!list.length){const e=document.createElement('div');e.className='lib-empty';e.textContent=LIB.length?'مفيش حاجة مطابقة للبحث.':'لسه مفيش محفوظات. أول ما تبعت رسالة أو صورة أو فيديو هيتحفظوا هنا لوحدهم — أو ضيف بنفسك من الأزرار فوق.';grid.append(e)}
+ else for(const it of list.slice(0,300))grid.append(libCard(it));
+ renderSuggest();
+}
+function renderSuggest(){
+ const box=el('libSuggest');if(!box)return;
+ const texts=LIB.filter(i=>i.type==='text');const media=LIB.filter(i=>i.type!=='text'&&(i.size||i.url));
+ if(!texts.length&&!media.length){box.classList.add('hidden');return}
+ const typed=cmNormalizeQuery(el('messageText').value||'');
+ let tl=texts.slice().sort((a,b)=>(b.last_used||0)-(a.last_used||0));
+ if(typed.length>=3)tl=tl.filter(i=>cmNormalizeQuery(i.text).includes(typed.slice(0,40))).concat(tl.filter(i=>!cmNormalizeQuery(i.text).includes(typed.slice(0,40))));
+ tl=tl.filter(i=>i.text.trim()!==el('messageText').value.trim()).slice(0,6);
+ box.replaceChildren();box.classList.remove('hidden');
+ const ttl=document.createElement('div');ttl.className='ttl';ttl.innerHTML='<span>📚 من المحفوظات — دوس على أي واحدة تتحط على طول</span>';
+ const all=document.createElement('a');all.href='#';all.textContent='كل المحفوظات ←';all.onclick=e=>{e.preventDefault();goTab('library')};ttl.append(all);box.append(ttl);
+ const chips=document.createElement('div');chips.className='lib-chips';
+ for(const it of tl){const c=document.createElement('button');c.type='button';c.className='lib-chip';c.title=it.text;c.textContent='✉ '+(it.title?it.title+' — ':'')+it.text.replace(/\s+/g,' ').slice(0,70);c.onclick=()=>libUse(it);chips.append(c)}
+ for(const it of media.slice(0,8)){const w=document.createElement('span');w.className='lib-mini-wrap';let m;
+  if(it.type==='image'){m=document.createElement('img');m.src=it.size?libFileUrl(it):it.url;m.loading='lazy'}else{m=document.createElement('video');m.src=it.size?libFileUrl(it):it.url;m.preload='metadata';m.muted=true}
+  m.className='lib-mini';m.title=(it.type==='image'?'صورة: ':'فيديو: ')+(it.name||'');m.onclick=()=>libUse(it);w.append(m);
+  if(it.type==='video'){const t=document.createElement('span');t.className='tag';t.textContent='▶ فيديو';w.append(t)}
+  chips.append(w)}
+ box.append(chips);
+}
+async function refreshLibrary(){if(bridgeBase===null)return;try{const d=await bridgeReq('/bridge/library');LIB=d.items||[];renderLibrary()}catch{}}
+el('libFilter').addEventListener('click',e=>{const b=e.target.closest('button[data-f]');if(!b)return;libFilter=b.dataset.f;for(const x of el('libFilter').children)x.classList.toggle('active',x===b);renderLibrary()});
+el('libSearch').addEventListener('input',renderLibrary);
+let sugTimer=null;el('messageText').addEventListener('input',()=>{clearTimeout(sugTimer);sugTimer=setTimeout(renderSuggest,250)});
+el('libSaveCurrent').onclick=()=>busy('libSaveCurrent',async()=>{const t=el('messageText').value.trim();if(!t)return modal('مفيش رسالة','اكتب رسالة في «إنشاء حملة» الأول.');try{await bridgeReq('/bridge/library/add',{text:t,title:el('campaignName').value.trim()});await refreshLibrary();toast('💾 اتحفظت الرسالة')}catch(e){modal('ما اتحفظتش',e.message)}});
+el('libUpload').onchange=async()=>{const files=[...el('libUpload').files];el('libUpload').value='';let ok=0;
+ for(const f of files){if(!/^(image|video)\//.test(f.type)||f.size>16*1024*1024){toast('⚠ '+f.name+': صورة أو فيديو لحد 16 ميجا بس');continue}
+  try{await bridgeReq('/bridge/library/add',{attachment:await attachmentPayload({type:f.type.split('/')[0],file:f})},{timeout:120000});ok++}catch(e){toast('⚠ '+e.message)}}
+ await refreshLibrary();if(ok)toast(`💾 اتحفظ ${ok} ملف`)};
 
 /* ---------- live tracking ---------- */
 const STATES={night_wait:'برا مواعيد الإرسال — بيكمّل الصبح',running:'بتبدأ',sending:'بيبعت',waiting:'مستني الفاصل',resting:'استراحة',cooldown:'تهدئة (WaPilot طلب)',daily_wait:'وصل حد اليوم — بيكمّل بكرة',paused:'متوقفة مؤقتًا',stopped:'انتهت (أنت أوقفتها)',finished:'خلصت ✅'};
@@ -330,13 +425,14 @@ el('jobsRows').onclick=e=>{const v=e.target.dataset.jobView,r=e.target.dataset.j
 el('refreshJobs').onclick=()=>busy('refreshJobs',refreshJobs);
 
 /* ---------- boot ---------- */
-document.addEventListener('click',e=>{const t=e.target.closest('.tab[data-tab]');if(t&&t.dataset.tab==='settings'&&H)checkStatus(true);if(t&&t.dataset.tab==='campaigns')refreshJobs();if(t&&t.dataset.tab==='compose')updateEstimate()});
+document.addEventListener('click',e=>{const t=e.target.closest('.tab[data-tab]');if(t&&t.dataset.tab==='settings'&&H)checkStatus(true);if(t&&t.dataset.tab==='campaigns')refreshJobs();if(t&&t.dataset.tab==='library')refreshLibrary();if(t&&t.dataset.tab==='compose')updateEstimate()});
 async function boot(){
  updateEstimate();updateAutoInfo();
  await refreshHealth();
  if(!H)return;
  try{const saved=localStorage.getItem('cm_job_v3');if(saved&&/^[a-f0-9]{32}$/.test(saved))track(saved)}catch{}
  await refreshJobs();
+ refreshLibrary();
  if(H.instance)checkStatus(true);
 }
 let booted=false;const go=()=>{if(!booted){booted=true;boot()}};
