@@ -195,6 +195,16 @@ el('gReset').onclick=()=>busy('gReset',async()=>{const r=await bridgeReq('/bridg
 el('gClear').onclick=async()=>{if(!(await ask('إلغاء الإيقاف؟','استخدم ده بس لو متأكد إن الرقم مش مقيد (مثلًا النت هو اللي فصل). الإرسال وقت القيد بيطوّل القيد وممكن يوصل لحظر نهائي.',[{name:'الرقم سليم — كمّل',value:1},{name:'لأ، استنى',secondary:true,value:0}])))return;const r=await bridgeReq('/bridge/guard/clear',{});renderGuard(r.guard)};
 try{if(window.Notification&&Notification.permission==='default')document.addEventListener('click',function once(){Notification.requestPermission().catch(()=>{});document.removeEventListener('click',once)},{once:true})}catch{}
 
+/* ---------- start with Windows ---------- */
+function drawAutostart(st){
+ const on=!!st.enabled;
+ el('autostartOn').classList.toggle('hidden',on||!st.supported);el('autostartOff').classList.toggle('hidden',!on);
+ setBadge('autostartBadge',!st.supported?'على ويندوز بس':on?'✅ شغال — هيفتح لوحده مع ويندوز':'مقفول',st.supported?on:false);
+}
+async function refreshAutostart(){if(bridgeBase===null)return;try{drawAutostart(await bridgeReq('/bridge/autostart'))}catch{}}
+el('autostartOn').onclick=()=>busy('autostartOn',async()=>{try{drawAutostart(await bridgeReq('/bridge/autostart',{enabled:true}));modal('تمام ✅','من دلوقتي البرنامج هيفتح لوحده كل ما تفتح اللابتوب وتعمل تسجيل دخول، والإرسال التلقائي هيكمّل لوحده.\n\nجرّبها: اعمل ريستارت للجهاز وشوف الشباك الأزرق والصفحة هيفتحوا لوحدهم.')}catch(e){modal('ما اشتغلش',e.message)}});
+el('autostartOff').onclick=()=>busy('autostartOff',async()=>{try{drawAutostart(await bridgeReq('/bridge/autostart',{enabled:false}));toast('اتلغى التشغيل مع ويندوز')}catch(e){modal('مش هينفع',e.message)}});
+
 /* ---------- start a campaign ---------- */
 el('sendAutomatic').onclick=()=>busy('sendAutomatic',async()=>{
  const v=validateDraft();
@@ -477,7 +487,7 @@ async function boot(){
  if(!H)return;
  try{const saved=localStorage.getItem('cm_job_v3');if(saved&&/^[a-f0-9]{32}$/.test(saved))track(saved)}catch{}
  await refreshJobs();
- refreshLibrary();
+ refreshLibrary();refreshAutostart();
  if(H.instance)checkStatus(true);
 }
 let booted=false;const go=()=>{if(!booted){booted=true;boot()}};

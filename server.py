@@ -1695,6 +1695,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(200, public_job(job, q.get('since', ['0'])[0] or 0))
             if path == '/bridge/wa-numbers':
                 return self.respond(200, pull_whatsapp_numbers())
+            if path == '/bridge/autostart':
+                return self.respond(200, autostart_status())
             if path == '/bridge/jobs':
                 with lock:
                     rows = sorted(jobs.values(), key=lambda j: j.get('created', 0), reverse=True)[:30]
@@ -1862,6 +1864,8 @@ class Handler(BaseHTTPRequestHandler):
                     config['guard'] = g
                     save_config()
                 return self.respond(200, {'guard': guard_public()})
+            if path == '/bridge/autostart':
+                return self.respond(200, autostart_set(b.get('enabled') is True))
             if path == '/bridge/guard/clear':
                 guard_clear()
                 return self.respond(200, {'guard': guard_public()})
@@ -2102,6 +2106,57 @@ class Handler(BaseHTTPRequestHandler):
             start_worker(jid)
         return {'job_id': jid, 'total': len(recipients), 'skipped': skipped}
 
+
+
+# ---------------------------------------------------------------- start with Windows
+# Windows runs everything in the user's Startup folder at sign-in. We drop a tiny .vbs there that
+# opens OPEN_CAMPAIGN_MANAGER.pyw (no console window). Auto-send then resumes by itself.
+AUTOSTART_NAME = 'Campaign Manager Pro.vbs'
+
+
+def startup_dir():
+    override = os.environ.get('CM_STARTUP_DIR')
+    if override:
+        return Path(override)
+    if sys.platform != 'win32':
+        return None
+    appdata = os.environ.get('APPDATA')
+    return Path(appdata) / 'Microsoft' / 'Windows' / 'Start Menu' / 'Programs' / 'Startup' if appdata else None
+
+
+def autostart_status():
+    d = startup_dir()
+    if not d:
+        return {'supported': False, 'enabled': False}
+    f = d / AUTOSTART_NAME
+    return {'supported': True, 'enabled': f.exists(), 'path': str(f)}
+
+
+def autostart_set(enabled):
+    d = startup_dir()
+    if not d:
+        raise ValueError('الخاصية دي على ويندوز بس')
+    f = d / AUTOSTART_NAME
+    if not enabled:
+        if f.exists():
+            f.unlink()
+        return autostart_status()
+    launcher = ROOT / 'OPEN_CAMPAIGN_MANAGER.pyw'
+    if not launcher.exists():
+        raise ValueError('مش لاقي OPEN_CAMPAIGN_MANAGER.pyw جنب البرنامج')
+    exe = Path(sys.executable)
+    pyw = exe.with_name('pythonw.exe') if exe.name.lower() == 'python.exe' else exe
+    q = lambda x: str(x).replace('"', '""')
+    if pyw.exists() and pyw.name.lower() == 'pythonw.exe':
+        cmd = f'""{q(pyw)}"" ""{q(launcher)}""'
+    else:  # fall back to the .pyw file association
+        cmd = f'""{q(launcher)}""'
+    vbs = ("' Campaign Manager Pro — starts the program when you sign in to Windows\r\n"
+           f'CreateObject("WScript.Shell").CurrentDirectory = "{q(ROOT)}"\r\n'
+           f'CreateObject("WScript.Shell").Run "{cmd}", 1, False\r\n')
+    d.mkdir(parents=True, exist_ok=True)
+    f.write_text(vbs, encoding='utf-16')   # UTF-16 so Arabic folder names work in VBScript
+    return autostart_status()
 
 # ---------------------------------------------------------------- startup
 class LocalServer(ThreadingHTTPServer):
