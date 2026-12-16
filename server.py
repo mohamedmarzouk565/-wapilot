@@ -70,7 +70,8 @@ active_job = None
 DEFAULT_PACING = {'min_delay': 45, 'max_delay': 90, 'break_every': 20, 'break_minutes': 10, 'hour_limit': 25,
                   'daily_limit': 150, 'status_every': 10, 'start_hour': 0, 'end_hour': 24}
 MINUTE = max(1, int(os.environ.get('CM_MINUTE_SECONDS', '60')))  # tests can shrink a minute
-DEFAULT_CONFIG = {'token': '', 'instance': '', 'text_format': '', 'media_format': '', 'media_text_separate': False, 'smart_media': {},
+MOBILE_PORT = int(os.environ.get('CM_MOBILE_PORT', '8780'))
+DEFAULT_CONFIG = {'mobile_enabled': False, 'mobile_key': '', 'token': '', 'instance': '', 'text_format': '', 'media_format': '', 'media_text_separate': False, 'smart_media': {},
                   'custom_text_path': '', 'custom_text_template': '',
                   'custom_media_path': '', 'custom_media_template': '',
                   'pacing': dict(DEFAULT_PACING)}
@@ -1137,12 +1138,32 @@ def save_job_media(jid, att):
     write_json(MEDIA_DIR / f'{jid}.json', att)
 
 
+def media_info(att):
+    if not att:
+        return None
+    return {'type': att.get('type'), 'name': att.get('name') or '', 'url': att.get('url') or ''}
+
+
+def prepare_campaign_media(att):
+    """Check the method is known for this kind, upload once if a link is needed, drop bytes not needed."""
+    if not att:
+        return None
+    if not media_ready(att['type']):
+        what = 'الفيديو' if att['type'] == 'video' else 'الصور'
+        raise ValueError(f'لسه ما اتحددتش طريقة إرسال {what}. من «إعدادات الربط» اعمل «اكتشاف» مرة واحدة وانت مختار نفس النوع.')
+    if media_needs_link(att):
+        att = host_attachment(att)
+    if att.get('url') and not media_needs_data(att):
+        att.pop('base64', None)
+    return att
+
+
 def load_job_media(jid):
     return read_json(MEDIA_DIR / f'{jid}.json', None)
 
 
 # ---------------------------------------------------------------- campaign jobs
-PUBLIC_JOB_KEYS = ('id', 'name', 'status', 'total', 'processed', 'accepted', 'failed', 'last_error',
+PUBLIC_JOB_KEYS = ('id', 'name', 'status', 'total', 'processed', 'accepted', 'failed', 'last_error', 'message', 'media_info',
                    'pause_reason', 'created', 'has_media', 'pacing', 'auto', 'skipped')
 LIVE_STATES = ('running', 'sending', 'waiting', 'resting', 'cooldown', 'daily_wait', 'night_wait', 'restricted_wait', 'hour_wait')
 
@@ -1337,6 +1358,7 @@ def render_message(template, name):
 def work(jid):
     global active_job
     att = load_job_media(jid)
+    media_rev = jobs[jid].get('media_rev', 0)
     since_status = 0
     cooldowns = 0
     keep_awake(True)
@@ -1359,6 +1381,9 @@ def work(jid):
                 pacing = job['pacing']
                 i = job['processed']
                 rec = job['recipients'][i]
+                if job.get('media_rev', 0) != media_rev:      # message/picture was edited while running
+                    media_rev = job.get('media_rev', 0)
+                    att = load_job_media(jid)
                 message = render_message(job['message'], rec.get('name'))
             keep_awake(True)
             # Auto-send respects daily sending hours (no messages at night).
@@ -1590,10 +1615,28 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             pass
 
+    # ---- phone on the same Wi-Fi: only with the secret link (it sets a cookie once)
+    def is_remote(self):
+        return self.client_address[0] not in ('127.0.0.1', '::1', '::ffff:127.0.0.1')
+
+    def mobile_ok(self):
+        with lock:
+            key, on = config.get('mobile_key') or '', config.get('mobile_enabled')
+        if not (on and key):
+            return False
+        for part in self.headers.get('Cookie', '').split(';'):
+            k, _, v = part.strip().partition('=')
+            if k == 'cm_m' and secrets.compare_digest(v, key):
+                return True
+        return False
+
     # ---- security: same-origin page, or the generated Campaign_Manager.html (file://) with the key
     def origin_kind(self):
         origin = self.headers.get('Origin', '')
         port = self.server.server_port
+        if self.is_remote():
+            host = self.headers.get('Host', '')
+            return 'same' if origin in ('', f'http://{host}') and self.mobile_ok() else 'bad'
         if origin in ('', f'http://127.0.0.1:{port}', f'http://localhost:{port}'):
             return 'same'
         if origin in ('null', 'file://'):
@@ -1606,6 +1649,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header('Vary', 'Origin')
 
     def authorized(self):
+        if self.is_remote() and not self.mobile_ok():
+            return False
         kind = self.origin_kind()
         if kind == 'bad':
             return False
@@ -1659,6 +1704,28 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         parts = urllib.parse.urlsplit(self.path)
         path = parts.path
+        if self.is_remote() and not self.mobile_ok():
+            q0 = urllib.parse.parse_qs(parts.query)
+            key = (q0.get('k') or [''])[0]
+            with lock:
+                good, mk = config.get('mobile_enabled'), config.get('mobile_key') or ''
+            if good and mk and key and secrets.compare_digest(key, mk):
+                self.send_response(303)
+                self.send_header('Set-Cookie', f'cm_m={mk}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict')
+                self.send_header('Location', '/')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+                return
+            blob = ('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+                    '<body style="font-family:sans-serif;direction:rtl;padding:30px;line-height:2">'
+                    '<h2>🔒 مدير حملات العمرة والحج</h2>افتح البرنامج من الموبايل عن طريق الكود (QR) اللي في '
+                    '«إعدادات الربط» ← «فتح البرنامج من الموبايل» على اللابتوب.</body>').encode('utf-8')
+            self.send_response(403)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(blob)))
+            self.end_headers()
+            self.wfile.write(blob)
+            return
         if path in ('/', '/index.html', '/attachments', '/attachments/'):
             return self.serve_page()
         if path == '/bridge/ping':
@@ -1697,6 +1764,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(200, pull_whatsapp_numbers())
             if path == '/bridge/autostart':
                 return self.respond(200, autostart_status())
+            if path == '/bridge/mobile':
+                return self.respond(200, mobile_info())
             if path == '/bridge/jobs':
                 with lock:
                     rows = sorted(jobs.values(), key=lambda j: j.get('created', 0), reverse=True)[:30]
@@ -1708,7 +1777,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.respond(404, {'error': 'Not Found'})
 
     def serve_library_file(self, q):
-        same = self.headers.get('Sec-Fetch-Site', '') in ('same-origin', 'none') and self.origin_kind() == 'same'
+        same = (self.headers.get('Sec-Fetch-Site', '') in ('same-origin', 'none', '') and self.origin_kind() == 'same'
+                and (not self.is_remote() or self.mobile_ok()))
         keyed = secrets.compare_digest((q.get('key') or [''])[0], ACCESS_KEY)
         if not (same or keyed):
             return self.respond(403, {'error': 'طلب غير مصرح به'})
@@ -1733,7 +1803,7 @@ class Handler(BaseHTTPRequestHandler):
     def serve_page(self):
         if not TEMPLATE.exists():
             return self.respond(404, {'error': 'app_template.html مش موجود جنب server.py'})
-        data = TEMPLATE.read_bytes()
+        data = TEMPLATE.read_bytes().replace(b'<!--CM_BRIDGE-->', b'<script>window.CM_SERVED=1</script>', 1)
         self.send_response(200)
         self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.send_header('Content-Length', str(len(data)))
@@ -1866,6 +1936,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(200, {'guard': guard_public()})
             if path == '/bridge/autostart':
                 return self.respond(200, autostart_set(b.get('enabled') is True))
+            if path == '/bridge/mobile':
+                if self.is_remote():
+                    raise ValueError('ده بيتغيّر من اللابتوب بس')
+                return self.respond(200, mobile_set(b.get('enabled') is True, b.get('regenerate') is True))
             if path == '/bridge/guard/clear':
                 guard_clear()
                 return self.respond(200, {'guard': guard_public()})
@@ -1934,6 +2008,38 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(200, {'ok': True})
             if path == '/bridge/campaign':
                 return self.respond(200, self.new_campaign(b))
+            if path == '/bridge/job/update':
+                jid = str(b.get('job_id') or '')
+                with lock:
+                    job = jobs.get(jid)
+                    if not job:
+                        raise ValueError('الحملة مش موجودة')
+                    if job['status'] == 'finished':
+                        raise ValueError('الحملة دي خلصت — ابدأ حملة جديدة')
+                msg = b.get('message')
+                if msg is not None:
+                    msg = str(msg).strip()
+                    if not msg or len(msg) > 4000:
+                        raise ValueError('اكتب نص الرسالة (لحد 4000 حرف)')
+                new_att = None
+                if b.get('attachment') and not b.get('remove_attachment'):
+                    new_att = prepare_campaign_media(read_attachment(b['attachment']))
+                with lock:
+                    if msg is not None:
+                        job['message'] = msg
+                    if b.get('remove_attachment'):
+                        try:
+                            (MEDIA_DIR / f'{jid}.json').unlink()
+                        except OSError:
+                            pass
+                        job['has_media'], job['media_info'] = False, None
+                    elif new_att:
+                        save_job_media(jid, new_att)
+                        job['has_media'], job['media_info'] = True, media_info(new_att)
+                    job['media_rev'] = job.get('media_rev', 0) + 1
+                    persist(job)
+                lib_remember(msg or '', new_att, job.get('name', ''))
+                return self.respond(200, {'ok': True, 'message': job['message'], 'media_info': job.get('media_info')})
             if path in ('/bridge/stop', '/bridge/pause', '/bridge/resume'):
                 jid = str(b.get('job_id') or '')
                 if path == '/bridge/resume':
@@ -2096,7 +2202,7 @@ class Handler(BaseHTTPRequestHandler):
                'processed': 0, 'accepted': 0, 'failed': 0, 'last_error': '', 'pause_reason': '', 'cancel': False,
                'next_send_at': None, 'created': int(time.time() * 1000), 'recipients': recipients, 'message': text,
                'results': [], 'pacing': pacing, 'has_media': bool(att), 'consecutive_fail': 0,
-               'auto': auto, 'skipped': skipped}
+               'auto': auto, 'skipped': skipped, 'media_info': media_info(att), 'media_rev': 0}
         save_job_media(jid, att)
         with lock:
             if active_job:
@@ -2107,6 +2213,81 @@ class Handler(BaseHTTPRequestHandler):
         return {'job_id': jid, 'total': len(recipients), 'skipped': skipped}
 
 
+
+
+# ---------------------------------------------------------------- phone access (same Wi-Fi)
+mobile_server = None
+
+
+def lan_ips():
+    ips = []
+    try:
+        s_ = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s_.connect(('8.8.8.8', 80))          # no packet is sent; just picks the Wi-Fi address
+        ips.append(s_.getsockname()[0])
+        s_.close()
+    except OSError:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if ip not in ips and not ip.startswith('127.'):
+                ips.append(ip)
+    except OSError:
+        pass
+    return [ip for ip in ips if not ip.startswith('127.')]
+
+
+def start_mobile():
+    global mobile_server
+    if mobile_server:
+        return True
+    try:
+        srv = LocalServer(('0.0.0.0', MOBILE_PORT), Handler)
+    except OSError:
+        return False
+    mobile_server = srv
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return True
+
+
+def stop_mobile():
+    global mobile_server
+    srv, mobile_server = mobile_server, None
+    if srv:
+        threading.Thread(target=lambda: (srv.shutdown(), srv.server_close()), daemon=True).start()
+
+
+def mobile_info():
+    with lock:
+        on, key = bool(config.get('mobile_enabled')), config.get('mobile_key') or ''
+    ips = lan_ips()
+    out = {'enabled': on, 'running': bool(mobile_server), 'port': MOBILE_PORT, 'ips': ips, 'urls': [], 'qr': ''}
+    if on and key and ips:
+        out['urls'] = [f'http://{ip}:{MOBILE_PORT}/?k={key}' for ip in ips]
+        if qrcode is not None:
+            img = qrcode.make(out['urls'][0], image_factory=SvgPathImage, box_size=8, border=2)
+            buf = io.BytesIO()
+            img.save(buf)
+            out['qr'] = 'data:image/svg+xml;base64,' + base64.b64encode(buf.getvalue()).decode('ascii')
+    return out
+
+
+def mobile_set(enabled, regenerate=False):
+    with lock:
+        if regenerate or not config.get('mobile_key'):
+            config['mobile_key'] = secrets.token_urlsafe(24)
+        config['mobile_enabled'] = bool(enabled)
+        save_config()
+    if enabled:
+        if not start_mobile():
+            raise ValueError(f'المنفذ {MOBILE_PORT} مشغول — اقفل البرنامج وافتحه تاني')
+    else:
+        stop_mobile()
+    if regenerate and enabled:
+        stop_mobile()
+        start_mobile()
+    return mobile_info()
 
 # ---------------------------------------------------------------- start with Windows
 # Windows runs everything in the user's Startup folder at sign-in. We drop a tiny .vbs there that
@@ -2218,6 +2399,9 @@ def prepare(server):
             persist(j)
             start_worker(j['id'])
     write_direct_html(server.server_port)
+    with lock:
+        if config.get('mobile_enabled') and config.get('mobile_key'):
+            start_mobile()
     return f'http://127.0.0.1:{server.server_port}/'
 
 

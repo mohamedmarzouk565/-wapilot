@@ -84,6 +84,19 @@
   <div id="liveGuard" class="guard-alert hidden"></div>
   <div class="cm-meter" role="progressbar" aria-label="تقدم الحملة" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="liveProgress"><div class="cm-fill" id="liveFill"></div></div>
   <div class="cm-job-details"><strong id="livePercent">0%</strong><span id="liveCountdown">—</span></div>
+
+  <div class="job-edit-bar"><button class="btn secondary sm" id="liveBtnEdit" type="button">✏ تعديل الرسالة / الصورة</button><span class="hint" id="liveMsgInfo"></span></div>
+  <div id="jobEditor" class="job-editor hidden">
+   <div class="sectionline"><b>✏ تعديل رسالة الحملة دي</b><span class="hint">التعديل بيتطبّق على الرسايل اللي لسه ما اتبعتتش — حتى والحملة شغالة</span></div>
+   <div class="field"><label for="jeText">نص الرسالة ({name} = اسم العميل)</label><textarea id="jeText" style="min-height:120px"></textarea></div>
+   <div class="je-media"><span id="jeMediaLabel" class="badge">—</span>
+    <label class="btn secondary sm" for="jeFile">📎 صورة/فيديو جديد</label><input type="file" id="jeFile" accept="image/*,video/*" class="hidden">
+    <button class="btn secondary sm" id="jeRemove" type="button">🗑 من غير صورة</button>
+    <button class="btn secondary sm" id="jeKeep" type="button">↺ سيب الصورة زي ما هي</button>
+    <button class="btn secondary sm" id="jeFromCompose" type="button">↙ خد الرسالة والصورة اللي في الخطوات فوق</button></div>
+   <div id="jePreview"></div>
+   <div class="btnbar" style="margin-top:10px"><button class="btn good" id="jeSave" type="button">💾 احفظ التعديل</button><button class="btn secondary" id="jeCancel" type="button">إلغاء</button></div>
+  </div>
   <div id="livePause" class="pause-box hidden"></div>
   <div id="liveError" class="status" style="color:var(--red)"></div>
   <div class="btnbar" style="margin-top:10px"><button class="btn secondary sm" id="liveBtnPause">⏸ إيقاف مؤقت</button><button class="btn good sm hidden" id="liveBtnResume">▶ استكمال</button><button class="btn danger sm" id="liveBtnStop">⏹ إنهاء الحملة</button><button class="btn secondary sm" id="liveBtnFailed">⬇ تحميل الأرقام اللي فشلت</button></div>
@@ -139,6 +152,19 @@
 </div>
 
 
+<div class="card bridge-box" id="mobileCard">
+ <h3>📱 فتح البرنامج من الموبايل</h3>
+ <p class="hint">تتابع الإرسال وتعدّل الرسالة وتوقف/تكمّل من موبايلك. الموبايل لازم يكون على <b>نفس شبكة الواي فاي</b> اللي عليها اللابتوب، واللابتوب صاحي والبرنامج شغال. الدخول بكود سري — محدش تاني على الواي فاي يقدر يفتحه.</p>
+ <div class="bridge-tools"><button class="btn good" id="mobileOn" type="button">📱 شغّل الفتح من الموبايل</button><button class="btn secondary hidden" id="mobileOff" type="button">اقفل الفتح من الموبايل</button><button class="btn secondary hidden" id="mobileNewKey" type="button">🔑 كود جديد (يطرد أي موبايل قديم)</button><span class="badge" id="mobileBadge">…</span></div>
+ <div id="mobileBox" class="mobile-box hidden">
+  <img id="mobileQr" alt="QR للموبايل">
+  <div><b>من الموبايل:</b> افتح الكاميرا وصوّر الكود ← افتح الرابط. أول مرة بس، وبعدها احفظ الصفحة (⋮ ← «إضافة إلى الشاشة الرئيسية») وتفتحها زي أي تطبيق.
+   <div class="hint" style="margin-top:6px">أو اكتب الرابط ده في متصفح الموبايل:</div><div id="mobileUrl" dir="ltr" class="mobile-url"></div>
+   <button class="btn secondary sm" id="mobileCopy" type="button">📋 نسخ الرابط</button>
+   <div class="hint" style="margin-top:8px">⚠ أول مرة ويندوز ممكن يسألك «Allow access» لبرنامج Python — اختار <b>Private networks</b> ودوس Allow.<br>بره البيت (نت تاني): محتاج تطبيق زي Tailscale على اللابتوب والموبايل — قولّي لو عايزه.</div>
+  </div>
+ </div>
+</div>
 <div class="card bridge-box" id="autostartCard">
  <h3>🔁 تشغيل البرنامج مع ويندوز</h3>
  <p class="hint">لما تشغّلها، البرنامج هيفتح لوحده كل مرة تفتح اللابتوب وتعمل تسجيل دخول — والإرسال التلقائي يكمّل من مكان ما وقف من غير ما تدوس حاجة. (ويندوز بيشغّل لوحده أي حاجة في فولدر اسمه «Startup»، والزرار ده بيحط البرنامج فيه.)</p>

@@ -4,7 +4,7 @@ const DB='campaign_manager_contacts_v1',STORE='contacts';let db, contacts=new Ma
 let cmActiveBatch=0;const CM_BATCH_SIZE=30,CM_MAX_BATCH=1000;
 /* ===== V3: talk to the local server — from http://127.0.0.1 or from Campaign_Manager.html opened by double-click ===== */
 const CM_BR=(window.CM_BRIDGE&&typeof window.CM_BRIDGE.base==='string')?window.CM_BRIDGE:null;
-const viaServer=location.protocol==='http:'&&['127.0.0.1','localhost'].includes(location.hostname);
+const viaServer=location.protocol==='http:'&&(['127.0.0.1','localhost'].includes(location.hostname)||window.CM_SERVED===1);
 const bridgeBase=viaServer?'':(CM_BR?CM_BR.base:null);
 let bridgeUp=false;
 async function bridgeReq(path,body,opts){

@@ -291,7 +291,7 @@ el('autoStartBtn').onclick=()=>busy('autoStartBtn',async()=>{
  }catch(e){show('composeStatus','⚠ '+e.message);modal('الإرسال التلقائي ما بدأش',e.message)}
 });
 el('autoStopBtn').onclick=async()=>{if(!lastDrawn)return;if(await ask('إيقاف الإرسال التلقائي؟','هيوقف بعد الرسالة اللي بتتبعت دلوقتي. تقدر تكمّل بعدين من نفس المكان بزرار «استكمال الإرسال التلقائي».',[{name:'⏹ أوقفه',value:1},{name:'لأ',secondary:true,value:0}]))jobAction('/bridge/pause',lastDrawn.id)};
-el('autoResumeBtn').onclick=()=>busy('autoResumeBtn',async()=>{if(!lastDrawn)return;if(!(await prechecks(null)))return;jobAction('/bridge/resume',lastDrawn.id)});
+el('autoResumeBtn').onclick=()=>busy('autoResumeBtn',async()=>{if(!lastDrawn)return;if(!(await prechecks(null)))return;if(!(await resumeWithChoice(lastDrawn)))return;jobAction('/bridge/resume',lastDrawn.id)});
 
 
 /* ---------- 📚 saved library: every sent message / picture / video, ready to copy or reuse ---------- */
@@ -388,6 +388,61 @@ el('libUpload').onchange=async()=>{const files=[...el('libUpload').files];el('li
   try{await bridgeReq('/bridge/library/add',{attachment:await attachmentPayload({type:f.type.split('/')[0],file:f})},{timeout:120000});ok++}catch(e){toast('⚠ '+e.message)}}
  await refreshLibrary();if(ok)toast(`💾 اتحفظ ${ok} ملف`)};
 
+
+/* ---------- ✏ edit a running/paused campaign ---------- */
+let jeAttachment=undefined;   // undefined = keep, null = remove, object = new
+function jeMediaText(){if(jeAttachment===null)return '🚫 من غير صورة';if(jeAttachment)return (jeAttachment.type==='video'?'🎬 فيديو جديد: ':'🖼 صورة جديدة: ')+(jeAttachment.file?jeAttachment.file.name:jeAttachment.url);const mi=lastDrawn&&lastDrawn.media_info;return mi?(mi.type==='video'?'🎬 الفيديو الحالي: ':'🖼 الصورة الحالية: ')+(mi.name||'ملف'):'بدون صورة'}
+function jeRender(){el('jeMediaLabel').textContent=jeMediaText();const pv=el('jePreview');pv.replaceChildren();if(jeAttachment&&jeAttachment.file){const m=document.createElement(jeAttachment.type==='video'?'video':'img');m.src=URL.createObjectURL(jeAttachment.file);if(m.tagName==='VIDEO')m.controls=true;pv.append(m)}}
+el('liveBtnEdit').onclick=()=>{if(!lastDrawn)return;el('jeText').value=lastDrawn.message||'';jeAttachment=undefined;jeRender();el('jobEditor').classList.remove('hidden');el('jeText').focus()};
+el('jeCancel').onclick=()=>el('jobEditor').classList.add('hidden');
+el('jeFile').onchange=()=>{const f=el('jeFile').files[0];el('jeFile').value='';if(!f)return;if(!/^(image|video)\//.test(f.type))return toast('⚠ صورة أو فيديو بس');if(f.size>16*1024*1024)return toast('⚠ أقصى حجم 16 ميجا');jeAttachment={type:f.type.split('/')[0],file:f};jeRender()};
+el('jeRemove').onclick=()=>{jeAttachment=null;jeRender()};
+el('jeKeep').onclick=()=>{jeAttachment=undefined;jeRender()};
+el('jeFromCompose').onclick=()=>{const t=finalTemplate();if(t)el('jeText').value=t;let a=null;try{a=composeAttachment()}catch(e){return toast('⚠ '+e.message)}jeAttachment=a||null;jeRender();toast('↙ اتنقلت الرسالة'+(a?' والصورة':'')+' من الخطوات فوق')};
+async function saveJobEdit(jobId,message,att){
+ const body={job_id:jobId,message};
+ if(att===null)body.remove_attachment=true;else if(att)body.attachment=await attachmentPayload(att);
+ return bridgeReq('/bridge/job/update',body,{timeout:180000});
+}
+el('jeSave').onclick=()=>busy('jeSave',async()=>{
+ if(!lastDrawn)return;const t=el('jeText').value.trim();if(!t)return modal('اكتب الرسالة','الرسالة فاضية.');
+ if(jeAttachment&&!mediaReadyFor(jeAttachment.type))return modal('طريقة الإرسال مش متحددة','اعمل «اكتشاف» '+(jeAttachment.type==='video'?'الفيديو':'الصورة')+' مرة واحدة من «إعدادات الربط» الأول.');
+ try{toast(jeAttachment&&jeAttachment.file?'⏳ بيرفع الصورة ويحفظ...':'⏳ بيحفظ...');const r=await saveJobEdit(lastDrawn.id,t,jeAttachment);
+  el('jobEditor').classList.add('hidden');toast('✅ اتحفظ — الرسايل الجاية هتتبعت بالتعديل الجديد');lastDrawn.message=r.message;lastDrawn.media_info=r.media_info;drawJobInfo(lastDrawn);setTimeout(refreshLibrary,3000)}
+ catch(e){modal('ما اتحفظش',e.message)}
+});
+function drawJobInfo(r){const mi=r.media_info;el('liveMsgInfo').textContent=r.message?('الرسالة: «'+r.message.replace(/\s+/g,' ').slice(0,60)+(r.message.length>60?'…':'')+'»'+(mi?' + '+(mi.type==='video'?'فيديو':'صورة'):'')):'';el('liveBtnEdit').classList.toggle('hidden',r.status==='finished')}
+/* resume: if the steps above now hold a different message/picture, ask which one to continue with */
+async function resumeWithChoice(job){
+ let a=null;try{a=composeAttachment()}catch{}
+ const t=finalTemplate();
+ const differs=t&&(t!==(job.message||'')||!!a);
+ if(differs){
+  const ch=await ask('تكمّل بأنهي رسالة؟',`الرسالة اللي في «إنشاء حملة» دلوقتي مختلفة عن رسالة الحملة دي.\n\nالحالية: «${(job.message||'').slice(0,120)}»${job.media_info?' + '+(job.media_info.type==='video'?'فيديو':'صورة'):''}\nالجديدة: «${t.slice(0,120)}»${a?' + '+(a.type==='video'?'فيديو':'صورة')+' جديدة':' (من غير صورة)'}`,
+   [{name:'✅ كمّل بالرسالة الجديدة',value:'new'},{name:'كمّل بالقديمة',secondary:true,value:'old'},{name:'إلغاء',secondary:true,value:null}]);
+  if(!ch)return false;
+  if(ch==='new'){if(a&&!mediaReadyFor(a.type)){modal('طريقة الإرسال مش متحددة','اعمل «اكتشاف» الصورة/الفيديو مرة واحدة من «إعدادات الربط» الأول.');return false}
+   try{toast('⏳ بيحدّث رسالة الحملة...');const r=await saveJobEdit(job.id,t,a||null);job.message=r.message;job.media_info=r.media_info}catch(e){modal('ما اتحدّثتش',e.message);return false}}
+ }
+ return true;
+}
+
+/* ---------- 📱 open from the phone ---------- */
+function drawMobile(m){
+ const on=!!m.enabled;el('mobileOn').classList.toggle('hidden',on);el('mobileOff').classList.toggle('hidden',!on);el('mobileNewKey').classList.toggle('hidden',!on);
+ setBadge('mobileBadge',on?(m.running?'✅ شغال':'⚠ متفعّل بس مش شغال'):'مقفول',on?!!m.running:undefined);
+ el('mobileBox').classList.toggle('hidden',!on||!m.urls.length);
+ if(on&&m.urls.length){el('mobileQr').src=m.qr;el('mobileUrl').textContent=m.urls[0]}
+ else if(on&&!m.urls.length)setBadge('mobileBadge','⚠ اللابتوب مش متوصل بواي فاي',false);
+}
+async function refreshMobile(){if(bridgeBase===null||!viaServerLocal())return;try{drawMobile(await bridgeReq('/bridge/mobile'))}catch{}}
+function viaServerLocal(){return !(window.CM_SERVED===1&&!['127.0.0.1','localhost'].includes(location.hostname))}
+el('mobileOn').onclick=()=>busy('mobileOn',async()=>{try{drawMobile(await bridgeReq('/bridge/mobile',{enabled:true}))}catch(e){modal('ما اشتغلش',e.message)}});
+el('mobileOff').onclick=()=>busy('mobileOff',async()=>{try{drawMobile(await bridgeReq('/bridge/mobile',{enabled:false}))}catch(e){modal('مش هينفع',e.message)}});
+el('mobileNewKey').onclick=async()=>{if(!(await ask('كود جديد؟','أي موبايل فاتح البرنامج بالكود القديم هيتقفل، ولازم تصوّر الكود الجديد.',[{name:'اعمل كود جديد',value:1},{name:'إلغاء',secondary:true,value:0}])))return;try{drawMobile(await bridgeReq('/bridge/mobile',{enabled:true,regenerate:true}))}catch(e){modal('مش هينفع',e.message)}};
+el('mobileCopy').onclick=async()=>toast(await copyText(el('mobileUrl').textContent)?'📋 اتنسخ الرابط':'⚠ انسخه بإيدك');
+if(!viaServerLocal()){el('mobileCard').classList.add('hidden');el('autostartCard').classList.add('hidden')}
+
 /* ---------- live tracking ---------- */
 const STATES={restricted_wait:'⛔ الرقم مقيد — واقف 24 ساعة',hour_wait:'وصل حد الساعة — مستني',night_wait:'برا مواعيد الإرسال — بيكمّل الصبح',running:'بتبدأ',sending:'بيبعت',waiting:'مستني الفاصل',resting:'استراحة',cooldown:'تهدئة (WaPilot طلب)',daily_wait:'وصل حد اليوم — بيكمّل بكرة',paused:'متوقفة مؤقتًا',stopped:'انتهت (أنت أوقفتها)',finished:'خلصت ✅'};
 const LIVE=['running','sending','waiting','resting','cooldown','daily_wait','night_wait','restricted_wait','hour_wait'];
@@ -433,7 +488,7 @@ function drawJob(r){
  const gr=r.guard,restricted=r.status==='restricted_wait'||(gr&&gr.restricted);
  for(const id of ['liveGuard','miniGuard']){el(id).classList.toggle('hidden',!restricted);if(restricted)el(id).textContent=gr?guardText(gr).t:'⛔ الرقم اتقيد'}
  if(gr)renderGuard(gr);
- lastDrawn=r;updateAutoInfo();
+ lastDrawn=r;drawJobInfo(r);updateAutoInfo();
 }
 function addLog(results){
  for(const x of results)logRows.unshift(x);logRows=logRows.slice(0,200);
@@ -460,7 +515,7 @@ function track(id,name){
 }
 async function jobAction(path,id){try{await bridgeReq(path,{job_id:id||currentJob});if((id||currentJob)===currentJob||path==='/bridge/resume')track(id||currentJob);await poll();refreshJobs()}catch(e){modal('مش هينفع',e.message)}}
 el('liveBtnPause').onclick=()=>jobAction('/bridge/pause');
-el('liveBtnResume').onclick=async()=>{const st=await checkStatus(true);if(st===false&&!(await ask('واتساب مش متصل','WaPilot بيقول إن الرقم مش متصل. تكمّل برضه؟',[{name:'روح للـQR',value:0},{name:'كمّل برضه',secondary:true,value:1}]))){goTab('settings');return}jobAction('/bridge/resume')};
+el('liveBtnResume').onclick=async()=>{if(lastDrawn&&!(await resumeWithChoice(lastDrawn)))return;const st=await checkStatus(true);if(st===false&&!(await ask('واتساب مش متصل','WaPilot بيقول إن الرقم مش متصل. تكمّل برضه؟',[{name:'روح للـQR',value:0},{name:'كمّل برضه',secondary:true,value:1}]))){goTab('settings');return}jobAction('/bridge/resume')};
 el('liveBtnStop').onclick=async()=>{if(await ask('إنهاء الحملة؟','الأرقام اللي ما اتبعتلهاش مش هتتبعت في الحملة دي. (لو عايز ترجعلها بعدين استخدم «إيقاف مؤقت» بدل كده.)',[{name:'أيوه أنهيها',value:1},{name:'لأ',secondary:true,value:0}]))jobAction('/bridge/stop')};
 el('miniStop').onclick=()=>jobAction('/bridge/pause');
 el('miniOpen').onclick=()=>{goTab('compose');setTimeout(()=>el('liveCampaignPanel').scrollIntoView({behavior:'smooth',block:'center'}),150)};
@@ -487,7 +542,7 @@ async function boot(){
  if(!H)return;
  try{const saved=localStorage.getItem('cm_job_v3');if(saved&&/^[a-f0-9]{32}$/.test(saved))track(saved)}catch{}
  await refreshJobs();
- refreshLibrary();refreshAutostart();
+ refreshLibrary();refreshAutostart();refreshMobile();
  if(H.instance)checkStatus(true);
 }
 let booted=false;const go=()=>{if(!booted){booted=true;boot()}};

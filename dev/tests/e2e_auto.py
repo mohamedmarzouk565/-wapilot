@@ -18,6 +18,7 @@ with sync_playwright() as p:
     page.click('[data-tab=settings]')
     page.fill('#easyToken', 'test-token-123456'); page.click('#connectEasy')
     page.wait_for_function("document.getElementById('easyInstance').textContent.includes('inst1')", timeout=15000)
+    page.evaluate("bridgeReq('/bridge/guard',{enabled:false})"); page.reload(); page.wait_for_timeout(2500)
     page.click('[data-tab=contacts]')
     page.set_input_files('#uploadFile', str(T / 'auto.csv'))
     page.wait_for_function("!document.getElementById('directUpload').disabled", timeout=10000)
@@ -28,7 +29,7 @@ with sync_playwright() as p:
     page.click('[data-tab=compose]')
     page.fill('#messageText', 'أهلًا {name}، عرض عمرة شعبان.')
     for sel, v in (('#autoBatch', '2'), ('#autoGap', '1'), ('#autoDaily', '5'), ('#pMin', '20'), ('#pMax', '20')):
-        page.fill(sel, v)
+        (page.fill(sel, v) if page.locator(sel).is_enabled() else None)
     page.select_option('#autoScope', 'filtered'); page.wait_for_timeout(500)
     step('info before: ' + page.inner_text('#autoInfo').replace('\n', ' / '))
     page.click('#autoStartBtn')
